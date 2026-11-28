@@ -168,9 +168,11 @@ export class PluginCompiler {
 					result.text,
 				);
 
+				// A function replacer: a string one would expand `$$`, `$&`, `$'`
+				// and `` $` `` in the result (math, statblock and query output).
 				compiledText = compiledText.replace(
 					patternMatch.fullMatch,
-					resultText,
+					() => resultText,
 				);
 			}
 		}

@@ -115,7 +115,7 @@ function getSyncerPathForNote(
 	const { from, to } = rules;
 
 	if (vaultPath && vaultPath.startsWith(from)) {
-		const newPath = vaultPath.replace(from, to);
+		const newPath = vaultPath.replace(from, () => to);
 
 		// remote leading slash if to = ""
 		if (newPath.startsWith("/")) {

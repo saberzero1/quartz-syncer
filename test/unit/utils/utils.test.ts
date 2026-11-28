@@ -221,6 +221,15 @@ describe("utils", () => {
 			});
 		}
 
+		it("keeps a $ in the rewritten path", () => {
+			expect(
+				getSyncerPathForNote("notes/a.md", {
+					from: "notes",
+					to: "$&-$$",
+				}),
+			).toBe("$&-$$/a.md");
+		});
+
 		it("handles rewrites to base path correctly", () => {
 			const rewriteRule: PathRewriteRule = {
 				from: "defaultSyncerPath",

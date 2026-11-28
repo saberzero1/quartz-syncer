@@ -568,6 +568,7 @@ export class SyncerPageCompiler {
 						"$1\\|$2",
 					);
 
+					// The replacer is a function so `$` in a file name is kept as is.
 					// Single .replace() is correct here — Obsidian's cache.embeds
 					// is position-unique (EmbedCache has position: Pos), so the
 					// loop iterates each occurrence individually. Each .replace()
@@ -575,12 +576,12 @@ export class SyncerPageCompiler {
 					if (blobText.includes(embed.original)) {
 						blobText = blobText.replace(
 							embed.original,
-							replacement,
+							() => replacement,
 						);
 					} else if (blobText.includes(escapedOriginal)) {
 						blobText = blobText.replace(
 							escapedOriginal,
-							replacement,
+							() => replacement,
 						);
 					}
 				} catch {

@@ -852,6 +852,30 @@ describe("SyncerPageCompiler", () => {
 	});
 
 	describe("convertFileLinks", () => {
+		it("keeps a $ in an embedded file's path", async () => {
+			const mc = new MetadataCache();
+
+			(mc.getCache as Mock).mockReturnValue({
+				embeds: [{ link: "a$&b.png", original: "![[a$&b.png]]" }],
+			});
+
+			const linkedFile = {
+				path: "media/a$&b.png",
+				extension: "png",
+			} as TFile;
+
+			(mc.getFirstLinkpathDest as Mock).mockReturnValue(linkedFile);
+			(mc.fileToLinktext as Mock).mockReturnValue("media/a$&b.png");
+
+			const { compiler } = makeCompiler({}, mc);
+			const file = makeMockPublishFile({ path: "note.md" });
+
+			const [text] =
+				await compiler.convertFileLinks(file)("x ![[a$&b.png]] y");
+
+			expect(text).toBe("x ![[media/a$&b.png]] y");
+		});
+
 		it("passes source file path to fileToLinktext and getFirstLinkpathDest", async () => {
 			const mc = new MetadataCache();
 

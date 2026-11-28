@@ -108,6 +108,28 @@ describe("PluginCompiler.compilePatterns", () => {
 		expect(bSpy).not.toHaveBeenCalled();
 	});
 
+	it("inserts results holding replacement patterns literally", async () => {
+		const placeholder: PatternDescriptor = {
+			id: "query",
+			pattern: /\{\{query\}\}/g,
+			type: "inline",
+		};
+		const output = "$$x^2$$ costs $5, $& and $' and $` stay";
+		vi.mocked(integrationRegistry.getEnabled).mockReturnValue([
+			makeIntegration([placeholder], () => output),
+		]);
+		const file = Object.assign(Object.create(PublishFile.prototype), {
+			dynamicSources: [],
+		}) as PublishFile;
+
+		const result = await new PluginCompiler(
+			new App(),
+			makeSettings(),
+		).compile(file)("before {{query}} after");
+
+		expect(result).toBe(`before ${output} after`);
+	});
+
 	it("does not demote a detected dynamic note while an integration is unavailable", async () => {
 		const unavailable: PluginIntegration = {
 			...makeIntegration([], () => ""),
