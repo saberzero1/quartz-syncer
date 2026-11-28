@@ -8,7 +8,20 @@ Cache databases are now scoped per vault. Obsidian shares IndexedDB across an in
 
 As a result, the first publish after upgrading performs a one-time re-clone of the Quartz repository and a one-time recompile of published notes. Both happen lazily on first use rather than at startup, but large vaults and large repositories will notice the delay once. Databases from earlier versions are left in place so that downgrading still works.
 
+### Security
+- Notes protected with a `password` are now published with it, so Quartz's encrypted-pages plugin encrypts them. With "Include all properties" off (the default), `password` and `unlisted` were dropped, and a protected note was published unencrypted and listed. `password`, `unlisted` and `stealth` are now always published when set. Check any published note that has a `password`: earlier versions published its content in plain text, and it stays in the repository's history
+
 ### Fixed
+- Tables, `~~strikethrough~~`, task lists and footnotes are read as Markdown when publishing (remark-gfm), so wikilink alias pipes in table cells stay escaped. Published tables have their columns re-aligned, and a single `~` is published as `\~` so Quartz cannot read it as strikethrough
+- Wikilinks with an alias returned by a Dataview or Datacore query in a table cell, including tables in callouts, no longer split the cell (#151, #154)
+- A Dataview table query inside a callout is published as a table rather than as text
+- Dataview fields no longer swallow text across lines, are no longer read from frontmatter or code, and no longer leak into Obsidian's cached frontmatter (#152)
+- `$$`, `$&` and similar sequences in Dataview, Datacore and Fantasy Statblocks output are published as written
+- DataviewJS output containing a bare `%` is no longer published as the raw query
+- Notes without frontmatter are published with the compiled frontmatter (`publish: true` and, when enabled, dates), so Quartz no longer leaves them out of the site
+- Generated permalinks ("Use permalink") no longer include the `.md` extension, which moved pages to `…/note.md` on Quartz 5.1+
+- Media that a note links to (`[[report.pdf]]`, `[report](report.pdf)`), not only media it embeds, is published with the note, so the link is no longer broken
+- note-properties' per-note `quartz-properties` and `quartz-properties-collapse` overrides are always published
 - Notes whose emphasis is nested in emphasis that can't be written with `_` (such as one opening on a line break) keep their formatting when published (remark-obsidian 2.2.6)
 - Compiling long notes with many tables or lists uses far less memory (remark-obsidian 2.2.6)
 - Publishing to Quartz v4 repositories is now explicitly supported; v5-only site management is refused with a clear message instead of failing confusingly
