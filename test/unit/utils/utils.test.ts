@@ -3,7 +3,6 @@ import {
 	getSyncerPathForNote,
 	getRewriteRules,
 	wrapAround,
-	generateUrlPath,
 	generateBlobHash,
 	sanitizePermalink,
 	escapeRegExp,
@@ -286,40 +285,6 @@ describe("utils", () => {
 
 		it("returns 0 for zero value", () => {
 			expect(wrapAround(0, 3)).toBe(0);
-		});
-	});
-
-	describe("generateUrlPath", () => {
-		it("returns empty string for empty input", () => {
-			expect(generateUrlPath("")).toBe("");
-		});
-
-		it("strips file extension and appends trailing slash", () => {
-			expect(generateUrlPath("notes/my-note.md")).toBe("notes/my-note/");
-		});
-
-		it("slugifies path segments by default", () => {
-			const result = generateUrlPath("My Folder/My Note.md");
-			expect(result).toContain("/");
-			expect(result.endsWith("/")).toBe(true);
-			expect(result).not.toContain(" ");
-		});
-
-		it("preserves original path when slugifyPath is false", () => {
-			expect(generateUrlPath("My Folder/My Note.md", false)).toBe(
-				"My Folder/My Note/",
-			);
-		});
-
-		it("handles paths without extensions", () => {
-			expect(generateUrlPath("folder/readme", false)).toBe(
-				"folder/readme/",
-			);
-		});
-
-		it("handles deeply nested paths", () => {
-			const result = generateUrlPath("a/b/c/d/note.md", false);
-			expect(result).toBe("a/b/c/d/note/");
 		});
 	});
 

@@ -11,45 +11,6 @@ export interface PathRewriteRule {
 }
 
 /**
- * Generates a URL path from a file path.
- * If slugifyPath is true, it will slugify the path segments.
- * If slugifyPath is false, it will return the path as is without the file extension.
- *
- * @param filePath - The file path to generate the URL path from.
- * @param slugifyPath - Whether to slugify the path segments (default is true).
- * @returns The generated URL path.
- */
-function generateUrlPath(filePath: string, slugifyPath = true): string {
-	if (!filePath) {
-		return filePath;
-	}
-
-	const extensionLessPath = filePath.includes(".")
-		? filePath.substring(0, filePath.lastIndexOf("."))
-		: filePath;
-
-	if (!slugifyPath) {
-		return extensionLessPath + "/";
-	}
-
-	return (
-		extensionLessPath
-			.split("/")
-			.map((x) => slugifySegment(x))
-			.join("/") + "/"
-	);
-}
-
-function slugifySegment(value: string): string {
-	const normalized = value
-		.normalize("NFKD")
-		.replace(/[\u0300-\u036f]/g, "")
-		.replace(/[^A-Za-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "");
-	return normalized || value;
-}
-
-/**
  * Generates a SHA1 hash for a blob content.
  * The content is prefixed with the header "blob \{byteLength\}\0".
  *
@@ -766,7 +727,6 @@ function mediaResolveConcurrency(): number {
 
 export {
 	generateBlobHash,
-	generateUrlPath,
 	wrapAround,
 	getRewriteRules,
 	getSyncerPathForNote,
