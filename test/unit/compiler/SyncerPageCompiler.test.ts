@@ -1355,6 +1355,82 @@ describe("SyncerPageCompiler", () => {
 		});
 	});
 
+	describe("references inside %%comments%%", () => {
+		// Obsidian's metadata cache lists these like any other reference.
+		const source = [
+			"Visible ![[shown.png]]",
+			"",
+			"%% ![[inline.png]] %%",
+			"",
+			"%%",
+			"[[block.pdf]]",
+			"%%",
+			"",
+		].join("\n");
+		const at = (needle: string) => ({
+			start: { offset: source.indexOf(needle) },
+		});
+
+		function setup() {
+			const mc = new MetadataCache();
+
+			(mc.getCache as Mock).mockReturnValue({
+				embeds: [
+					{
+						link: "shown.png",
+						original: "![[shown.png]]",
+						position: at("![[shown.png]]"),
+					},
+					{
+						link: "inline.png",
+						original: "![[inline.png]]",
+						position: at("![[inline.png]]"),
+					},
+				],
+				links: [
+					{
+						link: "block.pdf",
+						original: "[[block.pdf]]",
+						position: at("[[block.pdf]]"),
+					},
+				],
+			});
+			(mc.getFirstLinkpathDest as Mock).mockImplementation(
+				(link: string) => ({
+					path: link.startsWith("attachments/")
+						? link
+						: `attachments/${link}`,
+					extension: link.split(".").pop(),
+				}),
+			);
+
+			const { compiler } = makeCompiler({}, mc);
+			const file = makeMockPublishFile({ cachedReadValue: source });
+
+			return { compiler, file };
+		}
+
+		it("are not listed as linked media", async () => {
+			const { compiler, file } = setup();
+
+			expect(await compiler.extractBlobLinks(file)).toEqual([
+				"attachments/shown.png",
+			]);
+		});
+
+		it("are not uploaded with the note", async () => {
+			const { compiler, file } = setup();
+
+			const [, assets] = await compiler.convertFileLinks(file)(
+				"Visible ![[shown.png]]\n",
+			);
+
+			expect(assets.map((asset) => asset.path)).toEqual([
+				"attachments/shown.png",
+			]);
+		});
+	});
+
 	describe("extractBlobLinks", () => {
 		it("extracts transcluded image paths", async () => {
 			const mc = new MetadataCache();
