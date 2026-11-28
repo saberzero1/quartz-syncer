@@ -1,5 +1,6 @@
 import type QuartzSyncer from "src/main";
 import type { CliHandler } from "src/cli/types";
+import { diagnoseNothingPublishable } from "src/publisher/NothingPublishable";
 
 export function createSyncHandler(_plugin: QuartzSyncer): CliHandler {
 	return async (params) => {
@@ -13,6 +14,26 @@ export function createSyncHandler(_plugin: QuartzSyncer): CliHandler {
 		const publishPaths = publishFiles.map((file) => file.getVaultPath());
 		const deletePaths = status.deleted;
 		const includeDeletes = params.flags.has("force");
+		const diagnosis = diagnoseNothingPublishable(
+			_plugin.app,
+			_plugin.settings,
+			{
+				unpublished: status.unpublished.length,
+				changed: status.changed.length,
+				published: status.published.length,
+				deleted: status.deleted.length,
+			},
+		);
+
+		// With nothing publishable every note on the site is "deleted", so
+		// `force` would empty the site. That is a settings mismatch, not intent.
+		if (includeDeletes && diagnosis) {
+			return {
+				success: false,
+				error: `Refusing to delete all ${diagnosis.deletedCount} notes on the site: no note is publishable. ${diagnosis.reasons.join(" ")}`,
+				data: { deleted: deletePaths },
+			};
+		}
 		const warning = includeDeletes
 			? undefined
 			: "Skipped deletions. Use 'force' to include deletions.";

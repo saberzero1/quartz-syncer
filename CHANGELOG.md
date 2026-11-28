@@ -17,6 +17,7 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 - Operability facade action `pub.publishAllChanges` (requires `confirm: true`), running the same code as the command against a fresh status
 
 ### Fixed
+- When no note is publishable but the site has notes, the Publication Center no longer just lists every note as deleted. It explains the likely cause (a vault root folder that does not exist or holds no notes, notes marked for publishing outside it, or a publish key no note sets as written) and turns Delete off, since one click would have removed the whole site. `status` reports the same as a warning, and `sync force` refuses to delete (#136)
 - An image in the vault named by `image` or `cover` (Obsidian Publish) or `socialImage`, as a wikilink, path or file name, is published with the note, and `socialImage` points at its published path. Before, the image was not uploaded and Quartz looked for it in `quartz/static/`. Needs `@quartz-community/og-image` with content-folder images (quartz-community/og-image#17) for the link preview to use it
 - Tables, `~~strikethrough~~`, task lists and footnotes are read as Markdown when publishing (remark-gfm), so wikilink alias pipes in table cells stay escaped. Published tables have their columns re-aligned, and a single `~` is published as `\~` so Quartz cannot read it as strikethrough
 - Wikilinks with an alias returned by a Dataview or Datacore query in a table cell, including tables in callouts, no longer split the cell (#151, #154)
