@@ -4,6 +4,8 @@
 
 ### Upgrade notes
 
+"Publish to", "Local Quartz repo path", "Enable system commands", "Auto-publish interval" and "Remote fetch interval" are now stored per device. Each device starts from the value in its synced settings the first time it runs this version, so check "Publish to" and the repository path on each device after upgrading.
+
 Cache databases are now scoped per vault. Obsidian shares IndexedDB across an installation, so two vaults could previously share a repository clone or a compiled-output cache — the first could let two vaults publishing to the same remote overwrite each other's staged commits, and the second could serve one vault's compiled output to another.
 
 As a result, the first publish after upgrading performs a one-time re-clone of the Quartz repository and a one-time recompile of published notes. Both happen lazily on first use rather than at startup, but large vaults and large repositories will notice the delay once. Databases from earlier versions are left in place so that downgrading still works.
@@ -17,6 +19,8 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 - Operability facade action `pub.publishAllChanges` (requires `confirm: true`), running the same code as the command against a fresh status
 
 ### Fixed
+- With Obsidian Sync syncing plugin settings, one device no longer overwrites another's local repository path, publish destination, system-command permission or intervals. Those settings are kept per device, outside the synced `data.json` (#136)
+- Settings changed on another device and delivered by Obsidian Sync take effect without restarting Obsidian, and starting Obsidian no longer rewrites `data.json` when nothing changed, so a device starting with an older copy no longer pushes it over the newer one (#136)
 - An image in the vault named by `image` or `cover` (Obsidian Publish) or `socialImage`, as a wikilink, path or file name, is published with the note, and `socialImage` points at its published path. Before, the image was not uploaded and Quartz looked for it in `quartz/static/`. Needs `@quartz-community/og-image` with content-folder images (quartz-community/og-image#17) for the link preview to use it
 - Tables, `~~strikethrough~~`, task lists and footnotes are read as Markdown when publishing (remark-gfm), so wikilink alias pipes in table cells stay escaped. Published tables have their columns re-aligned, and a single `~` is published as `\~` so Quartz cannot read it as strikethrough
 - Wikilinks with an alias returned by a Dataview or Datacore query in a table cell, including tables in callouts, no longer split the cell (#151, #154)
