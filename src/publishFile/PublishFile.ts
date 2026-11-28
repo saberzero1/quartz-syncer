@@ -446,13 +446,17 @@ export class PublishFile {
 
 		const frontmatterCompiler = new FrontmatterCompiler(this.settings);
 
-		const metadata =
-			this.metadataCache.getCache(this.file.path)?.frontmatter ?? {};
+		// A copy: the cached object is Obsidian's own, shared by every reader of the cache.
+		const metadata: Record<string, unknown> = {
+			...(this.metadataCache.getCache(this.file.path)?.frontmatter ?? {}),
+		};
 
 		if (convertDataviewFields) {
-			const fieldMatches = text.matchAll(DATAVIEW_FIELD_REGEX);
+			const fieldText = textOutsideFrontmatterAndCode(text);
 
-			const inlineFieldMatches = text.matchAll(
+			const fieldMatches = fieldText.matchAll(DATAVIEW_FIELD_REGEX);
+
+			const inlineFieldMatches = fieldText.matchAll(
 				DATAVIEW_INLINE_FIELD_REGEX,
 			);
 
@@ -473,6 +477,57 @@ export class PublishFile {
 
 		return frontmatterCompiler.compile(this, metadata);
 	}
+}
+
+/**
+ * The text Dataview reads inline fields from: the note without its frontmatter, fenced code
+ * blocks and inline code. Those are blanked rather than removed, so line starts stay line starts.
+ *
+ * @param text - The note's text.
+ * @returns The text with frontmatter and code replaced by empty lines.
+ */
+export function textOutsideFrontmatterAndCode(text: string): string {
+	const lines = text.split("\n");
+	let start = 0;
+
+	if (lines[0]?.trimEnd() === "---") {
+		const end = lines.findIndex(
+			(line, i) => i > 0 && line.trimEnd() === "---",
+		);
+
+		if (end > 0) start = end + 1;
+	}
+
+	const kept: string[] = lines.slice(0, start).map(() => "");
+	let fence: string | null = null;
+
+	for (const line of lines.slice(start)) {
+		// Fences may sit inside blockquotes and callouts.
+		const marker = /^[ \t]*(?:>[ \t]?)*[ \t]*(`{3,}|~{3,})/.exec(line)?.[1];
+
+		if (fence !== null) {
+			if (
+				marker &&
+				marker[0] === fence[0] &&
+				marker.length >= fence.length
+			) {
+				fence = null;
+			}
+
+			kept.push("");
+			continue;
+		}
+
+		if (marker) {
+			fence = marker;
+			kept.push("");
+			continue;
+		}
+
+		kept.push(line.replace(/(`+)[^`\n][\s\S]*?\1(?!`)/g, ""));
+	}
+
+	return kept.join("\n");
 }
 
 /**
