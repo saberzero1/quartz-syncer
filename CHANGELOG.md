@@ -20,6 +20,8 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 - Auto-publish no longer deletes notes from the site, as the documentation already said. A note only counts as deleted because it is on the site but not publishable on this device right now, which a half-typed vault root folder, a changed publish key or notes Obsidian Sync has not delivered yet also cause, and auto-publish then removed those pages unseen. Delete from the Publication Center or with `sync force`
 
 ### Fixed
+- "Allow large full clones" now applies to publishing and the Publication Center, not only to the connection test and the CLI. With it on, publishing kept refusing a large repository on a Git server that cannot do partial clones
+- Auto-publish failures are shown. A rejected push, an expired token, notes it had to skip or a failed orphan cleanup were only logged, so auto-publish could fail on every run unnoticed. Each distinct problem is shown once, and again if it comes back after a successful publish
 - With a vault root folder set, media that notes link to is no longer listed as orphaned. "Automatically clean orphaned media" deleted it from small sites, and the Publication Center listed it as unlinked and did not select it with its notes
 - With a vault root folder set, deleting a note whose path starts with the folder's name (a stray `content/content/x.md` under root `content/`) deletes that file rather than `content/x.md`, and its diff compares against the right file
 - An unnormalised vault root folder setting (`Blog` or `/Blog/` from older versions) no longer publishes media outside its folder, nor strips a `Blog` prefix off `Blog-old/`
