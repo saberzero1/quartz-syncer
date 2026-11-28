@@ -8,7 +8,8 @@ import {
 } from "./types";
 import { isPluginEnabled, renderPromise } from "src/utils/utils";
 
-const FANTASY_STATBLOCKS_PLUGIN_ID = "fantasy-statblocks";
+// The plugin's ID in its manifest (it was published as "obsidian-5e-statblocks"), not its name.
+const FANTASY_STATBLOCKS_PLUGIN_ID = "obsidian-5e-statblocks";
 
 const fantasyStatblocksScss = `
 // Quartz fixes
