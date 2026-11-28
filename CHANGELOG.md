@@ -8,6 +8,11 @@ Cache databases are now scoped per vault. Obsidian shares IndexedDB across an in
 
 As a result, the first publish after upgrading performs a one-time re-clone of the Quartz repository and a one-time recompile of published notes. Both happen lazily on first use rather than at startup, but large vaults and large repositories will notice the delay once. Databases from earlier versions are left in place so that downgrading still works.
 
+### Added
+- "Publish all changes" command: publishes every new and changed note, with its linked media, without opening the Publication Center. It asks first, showing the number of new notes, changed notes and linked media files; turn off "Confirm before publishing all changes" to publish directly. It never deletes, and refuses with the reason when no destination is configured (#139)
+- "Preselect new and changed notes" setting (off by default): the Publication Center opens with every new and changed note selected. Notes you unselect stay unselected across status refreshes (#139)
+- Operability facade action `pub.publishAllChanges` (requires `confirm: true`), running the same code as the command against a fresh status
+
 ### Fixed
 - Notes whose emphasis is nested in emphasis that can't be written with `_` (such as one opening on a line break) keep their formatting when published (remark-obsidian 2.2.6)
 - Compiling long notes with many tables or lists uses far less memory (remark-obsidian 2.2.6)
