@@ -1248,6 +1248,113 @@ describe("SyncerPageCompiler", () => {
 		});
 	});
 
+	describe("linked media", () => {
+		function makeLinkCache() {
+			const mc = new MetadataCache();
+			const files: Record<string, TFile> = {
+				"report.pdf": {
+					path: "docs/report.pdf",
+					extension: "pdf",
+				} as TFile,
+				"file.pdf": {
+					path: "docs/file.pdf",
+					extension: "pdf",
+				} as TFile,
+				"song.mp3": {
+					path: "audio/song.mp3",
+					extension: "mp3",
+				} as TFile,
+				"photo.png": {
+					path: "media/photo.png",
+					extension: "png",
+				} as TFile,
+				Other: { path: "Other.md", extension: "md" } as TFile,
+			};
+
+			(mc.getCache as Mock).mockReturnValue({
+				embeds: [{ link: "photo.png", original: "![[photo.png]]" }],
+				links: [
+					{ link: "report.pdf", original: "[[report.pdf]]" },
+					{
+						link: "report.pdf#page=2",
+						original: "[[report.pdf#page=2|page 2]]",
+					},
+					{ link: "file.pdf", original: "[x](file.pdf)" },
+					{ link: "song.mp3", original: "[[song.mp3]]" },
+					{ link: "Other", original: "[[Other]]" },
+					{ link: "missing.pdf", original: "[[missing.pdf]]" },
+					{ link: "photo.png", original: "[[photo.png]]" },
+				],
+			});
+			(mc.getFirstLinkpathDest as Mock).mockImplementation(
+				(link: string) =>
+					files[link] ??
+					Object.values(files).find((f) => f.path === link) ??
+					null,
+			);
+			(mc.fileToLinktext as Mock).mockImplementation(
+				(f: TFile) => f.path,
+			);
+
+			return mc;
+		}
+
+		const expected = [
+			"media/photo.png",
+			"docs/report.pdf",
+			"docs/file.pdf",
+			"audio/song.mp3",
+		];
+
+		it("counts links to media files as media, once each", async () => {
+			const { compiler } = makeCompiler({}, makeLinkCache());
+
+			const assets = await compiler.extractBlobLinks(
+				makeMockPublishFile(),
+			);
+
+			expect(assets).toEqual(expected);
+		});
+
+		it("publishes the targets of links to media files", async () => {
+			const { compiler } = makeCompiler({}, makeLinkCache());
+			const text =
+				"![[photo.png]] [[report.pdf]] [[report.pdf#page=2|page 2]] [x](file.pdf) [[song.mp3]] [[Other]] [[missing.pdf]]";
+
+			const [compiled, assets] = await compiler.convertFileLinks(
+				makeMockPublishFile(),
+			)(text);
+
+			expect(assets.map((asset) => asset.vaultPath)).toEqual(expected);
+			// Only embeds are rewritten; links resolve as links to notes do.
+			expect(compiled).toBe(
+				"![[media/photo.png]] [[report.pdf]] [[report.pdf#page=2|page 2]] [x](file.pdf) [[song.mp3]] [[Other]] [[missing.pdf]]",
+			);
+		});
+
+		it("publishes linked media of a note without embeds", async () => {
+			const mc = new MetadataCache();
+
+			(mc.getCache as Mock).mockReturnValue({
+				links: [{ link: "report.pdf", original: "[[report.pdf]]" }],
+			});
+			(mc.getFirstLinkpathDest as Mock).mockReturnValue({
+				path: "docs/report.pdf",
+				extension: "pdf",
+			});
+
+			const { compiler } = makeCompiler({}, mc);
+
+			const [, assets] = await compiler.convertFileLinks(
+				makeMockPublishFile(),
+			)("[[report.pdf]]");
+
+			expect(assets).toEqual([
+				{ path: "docs/report.pdf", vaultPath: "docs/report.pdf" },
+			]);
+		});
+	});
+
 	describe("extractBlobLinks", () => {
 		it("extracts transcluded image paths", async () => {
 			const mc = new MetadataCache();

@@ -1,4 +1,4 @@
-import { App, MetadataCache, Vault, getLinkpath } from "obsidian";
+import { App, MetadataCache, TFile, Vault, getLinkpath } from "obsidian";
 import QuartzSyncerSettings from "src/models/settings";
 import { escapeRegExp, stripVaultPath, vaultScope } from "src/utils/utils";
 import { ASSET_EXTENSIONS } from "src/utils/mediaTypes";
@@ -358,7 +358,31 @@ export class SyncerPageCompiler {
 	}
 
 	/**
-	 * Extracts blob links from the file using CachedMetadata.embeds.
+	 * Resolves a link or embed target to a vault file Syncer publishes as media.
+	 *
+	 * @param link - The link's target, as Obsidian's metadata cache records it.
+	 * @param sourcePath - The path of the note holding the link.
+	 * @returns The linked asset, or null for notes, missing files and other file types.
+	 */
+	private resolveAsset(link: string, sourcePath: string): TFile | null {
+		try {
+			const linkedFile = this.metadataCache.getFirstLinkpathDest(
+				getLinkpath(link),
+				sourcePath,
+			);
+
+			return linkedFile &&
+				SyncerPageCompiler.ASSET_EXTENSIONS.has(linkedFile.extension)
+				? linkedFile
+				: null;
+		} catch {
+			return null;
+		}
+	}
+
+	/**
+	 * Extracts blob links from the file using CachedMetadata.embeds, and the
+	 * plain links (`[[report.pdf]]`, `[report](report.pdf)`) that point at media.
 	 * For canvas files, parses JSON nodes directly. For all other files,
 	 * iterates over the metadata cache's embed entries and resolves each
 	 * to a vault file, filtering by asset extension.
@@ -440,30 +464,18 @@ export class SyncerPageCompiler {
 			return assets;
 		}
 
-		if (!cache?.embeds) return assets;
+		for (const reference of [
+			...(cache?.embeds ?? []),
+			...(cache?.links ?? []),
+		]) {
+			// getLinkpath drops an anchor (![[img.webp#right]], [[doc.pdf#page=2]]).
+			const linkedFile = this.resolveAsset(
+				reference.link,
+				file.getPath(),
+			);
 
-		for (const embed of cache.embeds) {
-			try {
-				// embed.link already has anchors stripped by Obsidian's parser
-				// (e.g. ![[img.webp#right]] → embed.link = "img.webp")
-				const linkedFile = this.metadataCache.getFirstLinkpathDest(
-					getLinkpath(embed.link),
-					file.getPath(),
-				);
-
-				if (!linkedFile) continue;
-
-				if (
-					!SyncerPageCompiler.ASSET_EXTENSIONS.has(
-						linkedFile.extension,
-					)
-				) {
-					continue;
-				}
-
+			if (linkedFile && !assets.includes(linkedFile.path)) {
 				assets.push(linkedFile.path);
-			} catch {
-				continue;
 			}
 		}
 
@@ -478,13 +490,13 @@ export class SyncerPageCompiler {
 
 			const cache = this.metadataCache.getCache(filePath);
 
-			if (!cache?.embeds) {
+			if (!cache?.embeds && !cache?.links) {
 				return [this.stripVaultPathFromLinks(text), assets];
 			}
 
 			let blobText = text;
 
-			for (const embed of cache.embeds) {
+			for (const embed of cache.embeds ?? []) {
 				try {
 					const linkedFile = this.metadataCache.getFirstLinkpathDest(
 						getLinkpath(embed.link),
@@ -592,6 +604,22 @@ export class SyncerPageCompiler {
 					}
 				} catch {
 					continue;
+				}
+			}
+
+			// A plain link to media (`[[report.pdf]]`) is not rewritten, as links
+			// to notes are not, but its target is published so the link resolves.
+			for (const link of cache.links ?? []) {
+				const linkedFile = this.resolveAsset(link.link, filePath);
+
+				if (
+					linkedFile &&
+					!assets.some((asset) => asset.vaultPath === linkedFile.path)
+				) {
+					assets.push({
+						path: linkedFile.path,
+						vaultPath: linkedFile.path,
+					});
 				}
 			}
 
