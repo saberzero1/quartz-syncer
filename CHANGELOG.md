@@ -11,6 +11,11 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 ### Security
 - Notes protected with a `password` are now published with it, so Quartz's encrypted-pages plugin encrypts them. With "Include all properties" off (the default), `password` and `unlisted` were dropped, and a protected note was published unencrypted and listed. `password`, `unlisted` and `stealth` are now always published when set. Check any published note that has a `password`: earlier versions published its content in plain text, and it stays in the repository's history
 
+### Added
+- "Publish all changes" command: publishes every new and changed note, with its linked media, without opening the Publication Center. It asks first, showing the number of new notes, changed notes and linked media files; turn off "Confirm before publishing all changes" to publish directly. It never deletes, and refuses with the reason when no destination is configured (#139)
+- "Preselect new and changed notes" setting (off by default): the Publication Center opens with every new and changed note selected. Notes you unselect stay unselected across status refreshes (#139)
+- Operability facade action `pub.publishAllChanges` (requires `confirm: true`), running the same code as the command against a fresh status
+
 ### Fixed
 - Tables, `~~strikethrough~~`, task lists and footnotes are read as Markdown when publishing (remark-gfm), so wikilink alias pipes in table cells stay escaped. Published tables have their columns re-aligned, and a single `~` is published as `\~` so Quartz cannot read it as strikethrough
 - Wikilinks with an alias returned by a Dataview or Datacore query in a table cell, including tables in callouts, no longer split the cell (#151, #154)

@@ -234,6 +234,7 @@ export class PublicationCenter extends Modal {
 			this.buildFileMap();
 			await this.buildMediaLinksMap();
 			this.treeState.setKnownFiles(this.getKnownFilePaths());
+			this.applyPreselection();
 			this.renderShell(true);
 			this.updateTreeState();
 
@@ -252,6 +253,7 @@ export class PublicationCenter extends Modal {
 			this.buildFileMap();
 			this.buildMediaLinksFromSnapshot(snapshot);
 			this.treeState.setKnownFiles(this.getKnownFilePaths());
+			this.applyPreselection();
 			this.renderShell(true);
 			this.updateTreeState();
 			this.updateOperationButtons();
@@ -278,6 +280,7 @@ export class PublicationCenter extends Modal {
 		this.buildFileMap();
 		await this.buildMediaLinksMap();
 		this.treeState.setKnownFiles(this.getKnownFilePaths());
+		this.applyPreselection();
 		this.renderShell(true);
 		this.updateTreeState();
 		this.startDynamicResolution(publisher);
@@ -337,8 +340,27 @@ export class PublicationCenter extends Modal {
 			published ? "published" : "changed",
 		);
 		status.dynamic?.delete(vaultPath);
+		this.applyPreselection();
 		this.publicationTree?.markResolved(vaultPath);
 		this.updateTreeState();
+	}
+
+	/**
+	 * With "Preselect new and changed notes" on, select the pending notes.
+	 * Runs after every status load and dynamic resolution; TreeState keeps it
+	 * from overriding what the user unselected. Returns whether the selection
+	 * changed.
+	 */
+	private applyPreselection(): boolean {
+		if (!this._plugin.settings.preselectChangedNotes || !this.status) {
+			return false;
+		}
+
+		return this.treeState.applyPreselection(
+			[...this.status.unpublished, ...this.status.changed].map((file) =>
+				file.getVaultPath(),
+			),
+		);
 	}
 
 	private async fetchAndCacheStatus(
@@ -392,6 +414,10 @@ export class PublicationCenter extends Modal {
 					this.treeState.selectFile(path);
 				}
 			}
+
+			// After the reselection above, which would otherwise restore a
+			// preselected note that is no longer pending.
+			if (this.applyPreselection()) this.updateTreeState();
 		} catch (error) {
 			const message =
 				error instanceof Error ? error.message : String(error);

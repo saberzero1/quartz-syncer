@@ -131,6 +131,10 @@ export type Action =
 	| { name: "pub.selectAll" }
 	| { name: "pub.deselectAll" }
 	| { name: "pub.publish"; params: { message?: string; confirm: true } }
+	| {
+			name: "pub.publishAllChanges";
+			params: { message?: string; confirm: true };
+	  }
 	| { name: "pub.delete"; params: { confirm: true } }
 	| { name: "pub.unpublish"; params: { paths: string[]; confirm: true } }
 	| { name: "cache.pruneForeign"; params: { confirm: true } }

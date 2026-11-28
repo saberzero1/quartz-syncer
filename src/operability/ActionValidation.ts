@@ -37,6 +37,12 @@ const actionRules: ActionRules = {
 		},
 		confirm: confirmation,
 	},
+	"pub.publishAllChanges": {
+		message: {
+			valid: (value) => value === undefined || string.valid(value),
+		},
+		confirm: confirmation,
+	},
 	"pub.delete": { confirm: confirmation },
 	"pub.unpublish": {
 		paths: {

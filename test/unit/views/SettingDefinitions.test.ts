@@ -137,6 +137,43 @@ describe("setting definitions", () => {
 	});
 });
 
+describe("Publication Center settings", () => {
+	const findToggle = (name: string) => {
+		const group = uiSettingDefinitions().find(
+			(item) =>
+				(item as { heading?: string }).heading === "Publication Center",
+		);
+		const items =
+			(group as { items?: SettingDefinitionItem[] }).items ?? [];
+
+		return items.find((item) => item.name === name) as
+			| (SettingDefinitionItem & {
+					desc?: string;
+					control?: {
+						type: string;
+						key: string;
+						defaultValue: unknown;
+					};
+			  })
+			| undefined;
+	};
+
+	it.each([
+		["Preselect new and changed notes", "preselectChangedNotes"],
+		["Confirm before publishing all changes", "confirmPublishAllChanges"],
+	] as const)(
+		"offers %s as a toggle whose default matches DEFAULT_SETTINGS",
+		(name, key) => {
+			const row = findToggle(name);
+
+			expect(row?.control?.type).toBe("toggle");
+			expect(row?.control?.key).toBe(key);
+			expect(row?.control?.defaultValue).toBe(DEFAULT_SETTINGS[key]);
+			expect(row?.desc).toBeTruthy();
+		},
+	);
+});
+
 describe("clear cache action", () => {
 	const findClearCache = (plugin: QuartzSyncer) => {
 		const group = performanceSettingDefinitions(plugin).find(

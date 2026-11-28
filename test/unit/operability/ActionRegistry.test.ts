@@ -552,6 +552,7 @@ describe("ActionRegistry", () => {
 			["pub.select", "Missing required parameter: paths"],
 			["pub.deselect", "Missing required parameter: paths"],
 			["pub.publish", "Confirmation required"],
+			["pub.publishAllChanges", "Confirmation required"],
 			["pub.delete", "Confirmation required"],
 			["onboarding.setToken", "Missing required parameter: token"],
 			["onboarding.createRepo", "Confirmation required"],

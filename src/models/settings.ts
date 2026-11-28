@@ -242,6 +242,10 @@ export default interface QuartzSyncerSettings {
 
 	/** Allow publishing arbitrary files outside the content folder */
 	allowArbitraryFilePublishing: boolean;
+	/** Select new and changed notes when the Publication Center opens */
+	preselectChangedNotes: boolean;
+	/** Ask before the "Publish all changes" command publishes */
+	confirmPublishAllChanges: boolean;
 	/** Vault paths to publish as custom files */
 	arbitraryPublishPaths: string[];
 
