@@ -439,7 +439,7 @@ describe.each<QuartzVersion>(["v4", "unknown"])(
 		});
 
 		it("refuses local runner upgrades before running commands", async () => {
-			const update = vi.fn();
+			const upgrade = vi.fn();
 			const repo = { ...makeMockRepo(), upgradeFromUpstream: vi.fn() };
 			const service = new QuartzUpgradeService(
 				repo,
@@ -447,7 +447,7 @@ describe.each<QuartzVersion>(["v4", "unknown"])(
 				{
 					enableSystemCommands: true,
 					quartzRepoPath: "/repo",
-					quartzRunner: { update } as unknown as QuartzRunner,
+					quartzRunner: { upgrade } as unknown as QuartzRunner,
 				},
 			);
 
@@ -455,7 +455,7 @@ describe.each<QuartzVersion>(["v4", "unknown"])(
 				success: false,
 				error: V4_MANAGEMENT_UNSUPPORTED,
 			});
-			expect(update).not.toHaveBeenCalled();
+			expect(upgrade).not.toHaveBeenCalled();
 			expect(repo.upgradeFromUpstream).not.toHaveBeenCalled();
 		});
 	},
@@ -464,18 +464,18 @@ describe.each<QuartzVersion>(["v4", "unknown"])(
 it.each<QuartzVersion>(["v5-yaml", "v5-json"])(
 	"allows local runner upgrades for %s",
 	async (version) => {
-		const update = vi.fn().mockResolvedValue({ ok: true });
+		const upgrade = vi.fn().mockResolvedValue({ ok: true });
 		const service = new QuartzUpgradeService(
 			makeMockRepo(),
 			makeCompatibility(version),
 			{
 				enableSystemCommands: true,
 				quartzRepoPath: "/repo",
-				quartzRunner: { update } as unknown as QuartzRunner,
+				quartzRunner: { upgrade } as unknown as QuartzRunner,
 			},
 		);
 
 		expect(await service.performUpgrade()).toEqual({ success: true });
-		expect(update).toHaveBeenCalledWith({ cwd: "/repo" });
+		expect(upgrade).toHaveBeenCalledWith({ cwd: "/repo" });
 	},
 );

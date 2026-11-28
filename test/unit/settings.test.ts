@@ -122,6 +122,42 @@ describe("DEFAULT_SETTINGS completeness", () => {
 	});
 });
 
+describe("publish-all-changes settings", () => {
+	it("defaults to no preselection and a confirmation, keeping prior behaviour", async () => {
+		const plugin = createPlugin({});
+		await plugin.loadSettings();
+
+		expect(plugin.settings.preselectChangedNotes).toBe(false);
+		expect(plugin.settings.confirmPublishAllChanges).toBe(true);
+	});
+
+	// New keys need no schema bump: DEFAULT_SETTINGS is merged under every
+	// persisted record, so a record from before they existed gains them.
+	it("adds them to a schema 6 record saved before they existed", async () => {
+		const plugin = createPlugin({
+			settingsSchemaVersion: 6,
+			gitRemoteUrl: "https://github.com/user/repo.git",
+		});
+		await plugin.loadSettings();
+
+		expect(plugin.settings.settingsSchemaVersion).toBe(6);
+		expect(plugin.settings.preselectChangedNotes).toBe(false);
+		expect(plugin.settings.confirmPublishAllChanges).toBe(true);
+	});
+
+	it("keeps persisted values through migration", async () => {
+		const plugin = createPlugin({
+			settingsSchemaVersion: 6,
+			preselectChangedNotes: true,
+			confirmPublishAllChanges: false,
+		});
+		await plugin.loadSettings();
+
+		expect(plugin.settings.preselectChangedNotes).toBe(true);
+		expect(plugin.settings.confirmPublishAllChanges).toBe(false);
+	});
+});
+
 describe("settings migration", () => {
 	it("migrates schema v0 (GitHub fields) to flat git keys", async () => {
 		const fixture = loadFixture("schema-v0");

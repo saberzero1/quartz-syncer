@@ -1,6 +1,7 @@
 import { TCompilerStep } from "src/compiler/SyncerPageCompiler";
 import { PublishFile } from "src/publishFile/PublishFile";
 import { App } from "obsidian";
+import { escapeInsertedTableWikilinks } from "src/compiler/tableRows";
 import QuartzSyncerSettings from "src/models/settings";
 import {
 	integrationRegistry,
@@ -159,9 +160,19 @@ export class PluginCompiler {
 				const result = await integration.compile(patternMatch, context);
 				if (!result.successful) failed = true;
 
+				// An integration result is inserted as-is, before the note is parsed. A
+				// wikilink alias pipe in it would split a table cell (#151, #154).
+				const resultText = escapeInsertedTableWikilinks(
+					compiledText,
+					compiledText.indexOf(patternMatch.fullMatch),
+					result.text,
+				);
+
+				// A function replacer: a string one would expand `$$`, `$&`, `$'`
+				// and `` $` `` in the result (math, statblock and query output).
 				compiledText = compiledText.replace(
 					patternMatch.fullMatch,
-					result.text,
+					() => resultText,
 				);
 			}
 		}

@@ -19,7 +19,7 @@ Obsidian Community Plugin. Publishes Obsidian notes to [Quartz](https://quartz.j
 
 **Core (desktop + mobile):** Publish, sync, delete, status, diff, cache, mark, background compilation. Uses `BundledGitBackend` (isomorphic-git fork) for all Git I/O — no shell commands.
 
-**Management (desktop only):** Quartz config, plugins, upgrades, templates, auto-publish, local preview. Uses `ProcessRunner` → `QuartzRunner` for `npx quartz` commands. Requires local Quartz checkout + Node.js ≥22.
+**Management (desktop only):** Quartz config, plugins, upgrades, templates, auto-publish, local preview. Uses `ProcessRunner` → `QuartzRunner` for `npx quartz` commands. Requires local Quartz checkout + Node.js ≥22.22 (Quartz 5.3's floor; a site's own `package.json` `engines.node` takes precedence).
 
 ### Key modules
 
@@ -30,9 +30,9 @@ Obsidian Community Plugin. Publishes Obsidian notes to [Quartz](https://quartz.j
 - `MediaLinkResolver` — tracks which media files are linked by published notes.
 - `SyncerPageCompiler` — compilation pipeline: frontmatter → markdown → integration adapters.
 - `BackgroundEngine` — watches vault changes, queues compilation, auto-publish timer.
-- `ProcessRunner` — desktop-only system command execution with circuit breaker. Timeout sentinel: `-1` = no timeout.
+- `ProcessRunner` — desktop-only system command execution with circuit breaker. Timeout sentinel: `-1` = no timeout. Every `run()` terminates the previous pending process, except while one marked `exclusive` (Quartz upgrade/restore) runs: then other calls are refused, not run, and `shutdown()` leaves it running.
 - `QuartzRunner` — wraps `npx quartz` subcommands. `serve()` bypasses `ProcessRunner` singleton to avoid pending process kills.
-- `NodeDetector` — checks Node.js ≥22 availability (Quartz v5's CLI floor).
+- `NodeDetector` — checks the installed Node.js against the site's `engines.node` (fallback `>=22.22`, Quartz 5.3's floor; major.minor matters, 22.12 is too old). `checkRequirement()` runs before Hub preview/build/upgrade, CLI build/upgrade and clone/setup.
 
 ### Quartz Hub
 
@@ -63,6 +63,12 @@ The Delete button is real and destructive: it calls `Publisher.deleteBatch()` fo
 
 Note that the button performs no confirmation step, while the two programmatic surfaces both demand one: the facade's `pub.delete` requires `confirm: true`, and the CLI's `delete` requires `force`.
 
+`preselectChangedNotes` ("Preselect new and changed notes", default off) selects the unpublished and changed notes on open. `TreeState.applyPreselection()` is re-run after every status load, background refresh and dynamic resolution; it tracks which selections it made, so it never reselects a note the user unselected and drops a preselected note that stops being pending. In `refreshStatusInBackground()` it must run after the reselection loop, which would otherwise restore such a note.
+
+### Publish all changes
+
+`publishAllChanges()` in `src/services/PublishAllChanges.ts` publishes every unpublished and changed note (never deletions) and is shared by the `publish-all-changes` palette command (`src/commands/publishAllChanges.ts`) and the facade's `pub.publishAllChanges`. It refuses via `resolvePublishTarget()` before loading any status, joins an in-flight status load, and re-checks the destination after the confirmation so a settings change while the modal is open cannot redirect the publish. The command shows `PublishAllChangesModal` when `confirmPublishAllChanges` is on (default). The CLI's `quartz-syncer:publish` without `action` is the same operation; publishing is not destructive, so neither it nor the command needs `force`.
+
 ## CLI
 
 22 commands registered via `registerCliHandler()` (Obsidian 1.12.2+ API). NOT `registerObsidianProtocolHandler` — that is for URL protocol handling, not CLI.
@@ -89,6 +95,8 @@ Quartz v5 uses `quartz.config.default.yaml` as the base configuration. `quartz.c
 
 The Quartz CLI is accessed via `npx quartz <command>`. Available commands: `create`, `upgrade`/`update`, `restore`, `sync`, `build`, `tui`, `plugin [subcommand]`.
 
+Run `upgrade`, never `update`, for a core upgrade: in Quartz 5.0 `update` only updates plugins (5.1+ alias it to `upgrade`). `quartz upgrade` moves `content/` to `.quartz-cache/content-cache` while it pulls and exits 0 when the pull fails or conflicts, so it must run without a timeout or Cancel, and its outcome is judged by `QuartzUpgradeCheck` (version, unmerged files/`MERGE_HEAD`, leftover stash), not the exit code. `npx quartz restore` moves a stash back.
+
 GitHub's template API (`POST /repos/{template}/generate`) is asynchronous — the response returns before template content is populated. Poll for completion before committing additional files.
 
 ## Settings
@@ -102,7 +110,7 @@ Declarative settings only (Obsidian minAppVersion 1.13). Definitions in `getSett
 - Strict TypeScript. No `as any`, no `@ts-ignore`.
 - Tabs for indentation.
 - Sentence case for user-facing strings.
-- No new runtime dependencies.
+- No new runtime dependencies. One approved exception: `remark-gfm`, which `astTransform` needs to write tables, strikethrough and other GFM nodes back to Markdown (remark-obsidian parses them, but remark-stringify has no handlers for them without it).
 - `Platform.isDesktopApp` (not `Platform.isDesktop`).
 - Keep `src/main.ts` minimal — lifecycle + settings only.
 
@@ -187,7 +195,7 @@ When enabled, `window.__QS__` exposes:
 
 - `snapshot()` — redacted plugin state (settings, engine, publisher, cache, errors). Cheap — returns cached state, does not trigger recomputation.
 - `events.tail(n)` / `events.since(cursor)` — ring buffer of plugin events (publish, compile, errors).
-- `act(action)` — semantic actions: `pub.open`, `pub.publish`, `status.refresh`, `connection.test`, `env.emulateMobile`, etc. Destructive actions require `confirm: true`.
+- `act(action)` — semantic actions: `pub.open`, `pub.publish` (cached status), `pub.publishAllChanges` (fresh status, same code as the command), `status.refresh`, `connection.test`, `env.emulateMobile`, etc. Destructive actions require `confirm: true`.
 - `assert(check, params?)` — structured verification: `health.core`, `health.configured`, `engine.idle`, `pub.status.matches`, `errors.none`.
 - `waitFor(condition, params?, timeoutMs?)` — async polling with structured timeout result.
 - `reloadSelf()` — deterministic plugin reload (desktop only).
@@ -212,6 +220,10 @@ All agent-queryable UI elements use `data-qs` attributes generated by `qsDom()` 
 | `[data-qs="pub-target"]` | Publish destination line (has `data-qs-value`: local/remote/none) |
 | `[data-qs="pub-error"]` | Status-load error message |
 | `[data-qs="pub-retry"]` | Retry status loading button |
+| `[data-qs="publish-all"]` | "Publish all changes" confirmation modal |
+| `[data-qs="publish-all-count"]` | Count in that modal (has `data-qs-field`: new/changed/media, and `data-qs-value`: the count) |
+| `[data-qs="publish-all-confirm"]` | Its Publish button |
+| `[data-qs="publish-all-cancel"]` | Its Cancel button |
 | `[data-qs="wizard"]` | Onboarding wizard modal |
 | `[data-qs="wizard-step"]` | Step indicator (has `data-qs-value`) |
 | `[data-qs="wizard-choice"]` | Onboarding flow card on the first step (has `data-qs-value`: create/connect) |

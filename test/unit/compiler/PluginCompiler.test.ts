@@ -11,6 +11,7 @@ import type {
 	IntegrationCompileResult,
 } from "src/compiler/integrations/types";
 import { integrationRegistry } from "src/compiler/integrations";
+import { SyncerPageCompiler } from "src/compiler/SyncerPageCompiler";
 
 vi.mock("src/compiler/integrations", () => ({
 	integrationRegistry: {
@@ -105,6 +106,28 @@ describe("PluginCompiler.compilePatterns", () => {
 
 		expect(result).toBe('Hello <div class="test"> world');
 		expect(bSpy).not.toHaveBeenCalled();
+	});
+
+	it("inserts results holding replacement patterns literally", async () => {
+		const placeholder: PatternDescriptor = {
+			id: "query",
+			pattern: /\{\{query\}\}/g,
+			type: "inline",
+		};
+		const output = "$$x^2$$ costs $5, $& and $' and $` stay";
+		vi.mocked(integrationRegistry.getEnabled).mockReturnValue([
+			makeIntegration([placeholder], () => output),
+		]);
+		const file = Object.assign(Object.create(PublishFile.prototype), {
+			dynamicSources: [],
+		}) as PublishFile;
+
+		const result = await new PluginCompiler(
+			new App(),
+			makeSettings(),
+		).compile(file)("before {{query}} after");
+
+		expect(result).toBe(`before ${output} after`);
 	});
 
 	it("does not demote a detected dynamic note while an integration is unavailable", async () => {
@@ -222,5 +245,107 @@ describe("PluginCompiler.compilePatterns", () => {
 		);
 		expect([...result.successfulVaultDependentExecutions]).toEqual([]);
 		expect(file.dynamicSources).toEqual(["dataview"]);
+	});
+});
+
+describe("PluginCompiler — integration results on table rows", () => {
+	const placeholder: PatternDescriptor = {
+		id: "query",
+		pattern: /\{\{query\}\}/g,
+		type: "inline",
+	};
+
+	async function compileWith(input: string, output: string) {
+		vi.mocked(integrationRegistry.getVaultDependentEnabled).mockReturnValue(
+			[],
+		);
+		vi.mocked(integrationRegistry.getEnabled).mockReturnValue([
+			makeIntegration([placeholder], () => output),
+		]);
+		const file = Object.assign(Object.create(PublishFile.prototype), {
+			dynamicSources: [],
+		}) as PublishFile;
+
+		return new PluginCompiler(new App(), makeSettings()).compile(file)(
+			input,
+		);
+	}
+
+	/** The rest of the pipeline: parse and write the note back. */
+	async function publish(text: string) {
+		const compiler = new SyncerPageCompiler(
+			new App(),
+			{} as never,
+			makeSettings(),
+			{} as never,
+			{} as never,
+		);
+
+		return SyncerPageCompiler.escapeTableWikilinks(
+			await compiler.astTransform({
+				getVaultPath: () => "note.md",
+			} as unknown as PublishFile)(text),
+		);
+	}
+
+	// Issue #154: an inline query returning an aliased link in a table cell.
+	it("escapes an inline result's alias pipe in a table cell", async () => {
+		const result = await compileWith(
+			"| Field | Value |\n| --- | --- |\n| **Clan** | {{query}} |\n",
+			"[[Clans/ForestClan.md|ForestClan]]",
+		);
+
+		expect(result).toContain(
+			"| **Clan** | [[Clans/ForestClan.md\\|ForestClan]] |",
+		);
+		expect(await publish(result)).toContain(
+			"| **Clan** | [[Clans/ForestClan.md\\|ForestClan]] |",
+		);
+	});
+
+	it("escapes an inline result's alias pipe in a blockquoted table", async () => {
+		const result = await compileWith(
+			"> | Field | Value |\n> | --- | --- |\n> | **Clan** | {{query}} |\n",
+			"[[Clans/ForestClan.md|ForestClan]]",
+		);
+
+		expect(await publish(result)).toContain(
+			"> | **Clan** | [[Clans/ForestClan.md\\|ForestClan]] |",
+		);
+	});
+
+	// Issue #151: a block query rendering a table inside a callout.
+	it("escapes alias pipes in a block result's table inside a callout", async () => {
+		const result = await compileWith(
+			"> [!recite]- Interactions\n> {{query}}\n",
+			"| § | Interactions |\n> | --- | --- |\n> | [[test journal.md|test journal]] | [[Hiphop Jorge Jeigo|Hiphop]] and [[plain]] |",
+		);
+
+		const published = await publish(result);
+
+		expect(published).toContain("[[test journal.md\\|test journal]]");
+		expect(published).toContain("[[Hiphop Jorge Jeigo\\|Hiphop]]");
+		const row = published
+			.split("\n")
+			.find((line) => line.includes("Hiphop"));
+		expect(row?.match(/(?<!\\)\|/g)).toHaveLength(3);
+	});
+
+	it("leaves a result outside a table unescaped", async () => {
+		const result = await compileWith(
+			"Clan: {{query}}\n\n| a |\n| --- |\n",
+			"[[Clans/ForestClan.md|ForestClan]]",
+		);
+
+		expect(result).toContain("Clan: [[Clans/ForestClan.md|ForestClan]]");
+	});
+
+	it("does not escape an already escaped pipe twice", async () => {
+		const result = await compileWith(
+			"| a | {{query}} |\n",
+			"[[note\\|alias]]",
+		);
+
+		expect(result).toBe("| a | [[note\\|alias]] |\n");
 	});
 });

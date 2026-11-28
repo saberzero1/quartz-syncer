@@ -354,6 +354,96 @@ describe("SyncerPageCompiler", () => {
 		});
 	});
 
+	describe("astTransform — GFM", () => {
+		async function compile(text: string): Promise<string> {
+			const { compiler } = makeCompiler();
+			const file = makeMockPublishFile();
+
+			return compiler.astTransform(file)(text);
+		}
+
+		/** Compiling the output again must not change it. */
+		async function expectStable(output: string): Promise<void> {
+			expect(await compile(output)).toBe(output);
+		}
+
+		it("writes a table back", async () => {
+			const result = await compile(
+				"| a | b |\n| --- | :-: |\n| 1 | **2** |\n",
+			);
+
+			expect(result).toBe(
+				"| a |   b   |\n| - | :---: |\n| 1 | **2** |\n",
+			);
+			await expectStable(result);
+		});
+
+		it("writes a table inside a blockquote back", async () => {
+			const result = await compile(
+				"> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n",
+			);
+
+			expect(result).toBe("> | a | b |\n> | - | - |\n> | 1 | 2 |\n");
+			await expectStable(result);
+		});
+
+		it("writes a table inside a callout back", async () => {
+			const result = await compile(
+				"> [!note] Title\n> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n",
+			);
+
+			expect(result).toBe(
+				"> [!note] Title\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n",
+			);
+			await expectStable(result);
+		});
+
+		it("keeps wikilink alias pipes escaped inside table cells", async () => {
+			const result = await compile(
+				"| Link | Embed |\n| --- | --- |\n| [[a\\|b]] | ![[img.png\\|100]] |\n",
+			);
+
+			expect(result).toContain("| [[a\\|b]] | ![[img.png\\|100]] |");
+			expect(result.split("\n")[2]?.match(/(?<!\\)\|/g)).toHaveLength(3);
+			await expectStable(result);
+		});
+
+		it("writes strikethrough back", async () => {
+			const result = await compile("~~strike~~ text\n");
+
+			expect(result).toBe("~~strike~~ text\n");
+		});
+
+		it("keeps a single tilde literal", async () => {
+			const result = await compile("about ~350 kB\n");
+
+			expect(result).toBe("about \\~350 kB\n");
+		});
+
+		it("writes task lists back", async () => {
+			const result = await compile("- [ ] task\n- [x] done\n");
+
+			expect(result).toBe("- [ ] task\n- [x] done\n");
+		});
+
+		it("writes footnotes back", async () => {
+			const result = await compile("a[^1]\n\n[^1]: foot\n");
+
+			expect(result).toBe("a[^1]\n\n[^1]: foot\n");
+		});
+
+		// Issue #148: one-line display math in a callout lost its `$$`.
+		it("keeps one-line display math inside a callout", async () => {
+			const result = await compile(
+				"> [!note] callout\n> $$\\text{latex block}$$\n",
+			);
+
+			expect(result).toBe(
+				"> [!note] callout\n> $$\\text{latex block}$$\n",
+			);
+		});
+	});
+
 	describe("escapeTableWikilinks", () => {
 		it("escapes a wikilink with pipe inside a table row", () => {
 			const result =
@@ -392,6 +482,23 @@ describe("SyncerPageCompiler", () => {
 				SyncerPageCompiler.escapeTableWikilinks("![[image.png|400]]");
 
 			expect(result).toBe("![[image.png|400]]");
+		});
+
+		it("escapes wikilinks on blockquoted and callout table rows", () => {
+			const result = SyncerPageCompiler.escapeTableWikilinks(
+				"> [!note]\n> | [[A|Alpha]] |\n> > | [[B|Beta]] |",
+			);
+
+			expect(result).toBe(
+				"> [!note]\n> | [[A\\|Alpha]] |\n> > | [[B\\|Beta]] |",
+			);
+		});
+
+		it("escapes every unescaped pipe of a wikilink", () => {
+			const result =
+				SyncerPageCompiler.escapeTableWikilinks("| [[A\\|B|C]] |");
+
+			expect(result).toBe("| [[A\\|B\\|C]] |");
 		});
 
 		it("preserves already-escaped pipes", () => {
@@ -730,7 +837,7 @@ describe("SyncerPageCompiler", () => {
 			expect(result).not.toContain("draft: true");
 		});
 
-		it("returns text unchanged when no frontmatter exists", () => {
+		it("prepends compiled frontmatter when the note has none", () => {
 			const { compiler } = makeCompiler();
 
 			const file = makeMockPublishFile({
@@ -740,11 +847,65 @@ describe("SyncerPageCompiler", () => {
 			const input = "Just body content, no frontmatter.";
 			const result = compiler.convertFrontMatter(file)(input);
 
-			expect(result).toBe(input);
+			expect(result).toBe(
+				"---\npublish: true\n---\nJust body content, no frontmatter.",
+			);
+		});
+
+		it("replaces an empty frontmatter block instead of adding a second", () => {
+			const { compiler } = makeCompiler();
+
+			const file = makeMockPublishFile({
+				compiledFrontmatter: "---\npublish: true\n---\n",
+			});
+
+			const result = compiler.convertFrontMatter(file)("---\n---\nBody");
+
+			expect(result).toBe("---\npublish: true\n---\n\nBody");
+		});
+
+		it("publishes a note without frontmatter with publish: true", async () => {
+			const { compiler } = makeCompiler();
+
+			const file = makeMockPublishFile({
+				cachedReadValue: "# Heading\n\nBody\n",
+				compiledFrontmatter: "---\npublish: true\n---\n",
+			});
+
+			const text = await compiler.runCompilerSteps(file, [
+				compiler.convertFrontMatter,
+				compiler.astTransform,
+			])("# Heading\n\nBody\n");
+
+			expect(text).toBe("---\npublish: true\n---\n\n# Heading\n\nBody\n");
 		});
 	});
 
 	describe("convertFileLinks", () => {
+		it("keeps a $ in an embedded file's path", async () => {
+			const mc = new MetadataCache();
+
+			(mc.getCache as Mock).mockReturnValue({
+				embeds: [{ link: "a$&b.png", original: "![[a$&b.png]]" }],
+			});
+
+			const linkedFile = {
+				path: "media/a$&b.png",
+				extension: "png",
+			} as TFile;
+
+			(mc.getFirstLinkpathDest as Mock).mockReturnValue(linkedFile);
+			(mc.fileToLinktext as Mock).mockReturnValue("media/a$&b.png");
+
+			const { compiler } = makeCompiler({}, mc);
+			const file = makeMockPublishFile({ path: "note.md" });
+
+			const [text] =
+				await compiler.convertFileLinks(file)("x ![[a$&b.png]] y");
+
+			expect(text).toBe("x ![[media/a$&b.png]] y");
+		});
+
 		it("passes source file path to fileToLinktext and getFirstLinkpathDest", async () => {
 			const mc = new MetadataCache();
 
@@ -1084,6 +1245,113 @@ describe("SyncerPageCompiler", () => {
 
 			expect(result).toBe("![[attachments/document.pdf]]");
 			expect(assets[0]?.path).toBe("attachments/document.pdf");
+		});
+	});
+
+	describe("linked media", () => {
+		function makeLinkCache() {
+			const mc = new MetadataCache();
+			const files: Record<string, TFile> = {
+				"report.pdf": {
+					path: "docs/report.pdf",
+					extension: "pdf",
+				} as TFile,
+				"file.pdf": {
+					path: "docs/file.pdf",
+					extension: "pdf",
+				} as TFile,
+				"song.mp3": {
+					path: "audio/song.mp3",
+					extension: "mp3",
+				} as TFile,
+				"photo.png": {
+					path: "media/photo.png",
+					extension: "png",
+				} as TFile,
+				Other: { path: "Other.md", extension: "md" } as TFile,
+			};
+
+			(mc.getCache as Mock).mockReturnValue({
+				embeds: [{ link: "photo.png", original: "![[photo.png]]" }],
+				links: [
+					{ link: "report.pdf", original: "[[report.pdf]]" },
+					{
+						link: "report.pdf#page=2",
+						original: "[[report.pdf#page=2|page 2]]",
+					},
+					{ link: "file.pdf", original: "[x](file.pdf)" },
+					{ link: "song.mp3", original: "[[song.mp3]]" },
+					{ link: "Other", original: "[[Other]]" },
+					{ link: "missing.pdf", original: "[[missing.pdf]]" },
+					{ link: "photo.png", original: "[[photo.png]]" },
+				],
+			});
+			(mc.getFirstLinkpathDest as Mock).mockImplementation(
+				(link: string) =>
+					files[link] ??
+					Object.values(files).find((f) => f.path === link) ??
+					null,
+			);
+			(mc.fileToLinktext as Mock).mockImplementation(
+				(f: TFile) => f.path,
+			);
+
+			return mc;
+		}
+
+		const expected = [
+			"media/photo.png",
+			"docs/report.pdf",
+			"docs/file.pdf",
+			"audio/song.mp3",
+		];
+
+		it("counts links to media files as media, once each", async () => {
+			const { compiler } = makeCompiler({}, makeLinkCache());
+
+			const assets = await compiler.extractBlobLinks(
+				makeMockPublishFile(),
+			);
+
+			expect(assets).toEqual(expected);
+		});
+
+		it("publishes the targets of links to media files", async () => {
+			const { compiler } = makeCompiler({}, makeLinkCache());
+			const text =
+				"![[photo.png]] [[report.pdf]] [[report.pdf#page=2|page 2]] [x](file.pdf) [[song.mp3]] [[Other]] [[missing.pdf]]";
+
+			const [compiled, assets] = await compiler.convertFileLinks(
+				makeMockPublishFile(),
+			)(text);
+
+			expect(assets.map((asset) => asset.vaultPath)).toEqual(expected);
+			// Only embeds are rewritten; links resolve as links to notes do.
+			expect(compiled).toBe(
+				"![[media/photo.png]] [[report.pdf]] [[report.pdf#page=2|page 2]] [x](file.pdf) [[song.mp3]] [[Other]] [[missing.pdf]]",
+			);
+		});
+
+		it("publishes linked media of a note without embeds", async () => {
+			const mc = new MetadataCache();
+
+			(mc.getCache as Mock).mockReturnValue({
+				links: [{ link: "report.pdf", original: "[[report.pdf]]" }],
+			});
+			(mc.getFirstLinkpathDest as Mock).mockReturnValue({
+				path: "docs/report.pdf",
+				extension: "pdf",
+			});
+
+			const { compiler } = makeCompiler({}, mc);
+
+			const [, assets] = await compiler.convertFileLinks(
+				makeMockPublishFile(),
+			)("[[report.pdf]]");
+
+			expect(assets).toEqual([
+				{ path: "docs/report.pdf", vaultPath: "docs/report.pdf" },
+			]);
 		});
 	});
 

@@ -61,6 +61,26 @@ function parseStringOrArray(
 	return [];
 }
 
+/**
+ * Properties that change how Quartz publishes or shows a page, so they are passed through
+ * whenever they are set, even when "Include all properties" is off. Dropping them silently
+ * changes the published page: a note with a `password` would be published unencrypted.
+ *
+ * - `password`, `unlisted`, `stealth`: Quartz's encrypted-pages and unlisted-pages plugins
+ *   (enabled by default).
+ * - `quartz-properties`, `quartz-properties-collapse` (and their camelCase spellings): the
+ *   note-properties plugin's per-note overrides, where `false` is meaningful.
+ */
+const PUBLISHING_PROPERTIES = [
+	"password",
+	"unlisted",
+	"stealth",
+	"quartz-properties",
+	"quartzProperties",
+	"quartz-properties-collapse",
+	"quartzPropertiesCollapse",
+] as const;
+
 export class FrontmatterCompiler {
 	private readonly settings: QuartzSyncerSettings;
 
@@ -74,9 +94,16 @@ export class FrontmatterCompiler {
 	 *
 	 * @param file - The file to compile the frontmatter for.
 	 * @param frontmatter - The frontmatter of the file.
+	 * @param socialImagePath - Where the vault image the note's `socialImage`, `image` or `cover`
+	 * names is published (relative to the content folder), when it names one. It replaces the
+	 * value, which Quartz would otherwise read as a path in `static/`.
 	 * @returns The compiled frontmatter as a string.
 	 */
-	compile(file: PublishFile, frontmatter: FrontMatterCache): string {
+	compile(
+		file: PublishFile,
+		frontmatter: FrontMatterCache,
+		socialImagePath?: string,
+	): string {
 		const fileFrontMatter = { ...frontmatter };
 		delete fileFrontMatter["position"];
 
@@ -114,9 +141,18 @@ export class FrontmatterCompiler {
 			publishedFrontMatter,
 		);
 
+		if (socialImagePath) {
+			publishedFrontMatter["socialImage"] = socialImagePath;
+		}
+
 		const fullFrontMatter = this.settings.includeAllFrontmatter
 			? { ...publishedFrontMatter, ...fileFrontMatter }
 			: publishedFrontMatter;
+
+		// The note's own `socialImage` names the same image as a vault link.
+		if (socialImagePath) {
+			fullFrontMatter["socialImage"] = socialImagePath;
+		}
 
 		const frontMatterString =
 			this.settings.frontmatterFormat === "json"
@@ -139,8 +175,11 @@ export class FrontmatterCompiler {
 					publishedFrontMatter["permalink"] =
 						baseFrontMatter["permalink"];
 				} else if (this.settings.usePermalink) {
+					// Quartz 5.1+ serves a page at its permalink, so the note's
+					// extension must not be part of it (`/folder/note`, not
+					// `/folder/note.md`).
 					publishedFrontMatter["permalink"] = sanitizePermalink(
-						baseFrontMatter["permalink"] ?? file.getVaultPath(),
+						file.getVaultPath().replace(/\.md$/i, ""),
 					);
 				}
 
@@ -191,6 +230,14 @@ export class FrontmatterCompiler {
 			if (baseFrontMatter["enableToc"]) {
 				publishedFrontMatter["enableToc"] =
 					baseFrontMatter["enableToc"];
+			}
+
+			for (const key of PUBLISHING_PROPERTIES) {
+				const value = baseFrontMatter[key];
+
+				if (value !== undefined && value !== null && value !== "") {
+					publishedFrontMatter[key] = value;
+				}
 			}
 		}
 

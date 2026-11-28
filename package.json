@@ -60,6 +60,7 @@
 		"diff": "^9.0.0",
 		"obsidian-extended-metadatacache": "^0.5.1",
 		"remark-frontmatter": "^5.0.0",
+		"remark-gfm": "^4.0.1",
 		"remark-parse": "^11.0.0",
 		"remark-stringify": "^11.0.0",
 		"unified": "^11.0.5",

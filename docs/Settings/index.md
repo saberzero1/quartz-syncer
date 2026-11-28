@@ -44,6 +44,7 @@ Quartz Syncer registers the following commands in the command palette:
 | Command | Effect | Availability |
 | --- | --- | --- |
 | `Quartz Syncer: Open Publication Center` | Opens the [[Usage Guide#The Publication Center\|Publication Center]] to review and publish changes. | All platforms |
+| `Quartz Syncer: Publish all changes` | Publishes every new and changed note, with its linked media, after a [[Confirm before publishing all changes\|confirmation]]. Deletes nothing. | All platforms |
 | `Quartz Syncer: Setup wizard` | Launches the guided GitHub [[Setup Guide#Quick setup with the onboarding wizard\|onboarding wizard]]. | Desktop only |
 | `Quartz Syncer: Open Quartz Hub` | Opens the [[Guides/Quartz Hub\|Quartz Hub]] for local repository management. | Desktop only |
 | `Quartz Syncer: Manual setup` | Opens the manual Git setup dialog. | All platforms |

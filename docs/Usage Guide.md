@@ -121,6 +121,12 @@ Publishing acts on your selection, but only on the categories it makes sense for
 
 So selecting a **Published** note and pressing Publish does nothing to it. That is deliberate.
 
+To have every new and changed note selected when the Publication Center opens, turn on [[Preselect new and changed notes]].
+
+### Publishing all changes at once
+
+The `Quartz Syncer: Publish all changes` command publishes every **Unpublished** and **Changed** note, with its linked media, without opening the Publication Center. It shows how many notes and media files it is about to publish and asks first; turn off [[Confirm before publishing all changes]] to skip that. It never deletes anything.
+
 ### The Delete button
 
 > [!DANGER] Delete acts immediately

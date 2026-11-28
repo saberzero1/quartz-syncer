@@ -7,24 +7,41 @@ export type TerminalOutputExecutor = (options: {
 	onStdout: (line: string) => void;
 	onStderr: (line: string) => void;
 	signal: AbortSignal;
+	/** Offers a follow-up action (e.g. restore) as a button in the modal. */
+	addAction: (label: string, onClick: () => void) => void;
 }) => Promise<void>;
+
+export type TerminalOutputModalOptions = {
+	/**
+	 * False for commands that must not be interrupted (`quartz upgrade`
+	 * moves `content/` aside while it runs). The Cancel button is hidden and
+	 * closing the modal leaves the command running; its outcome arrives as a
+	 * notice instead.
+	 */
+	cancellable?: boolean;
+};
 
 export class TerminalOutputModal extends Modal {
 	private title: string;
 	private executor: TerminalOutputExecutor;
 	private outputEl: HTMLPreElement | null = null;
+	private actionsEl: HTMLDivElement | null = null;
 	private abortController: AbortController | null = null;
 	private isRunning = false;
+	private isClosed = false;
+	private readonly cancellable: boolean;
 
 	constructor(
 		app: App,
 		title: string,
 		executor: TerminalOutputExecutor,
 		private eventSink?: IOperabilityEventSink,
+		options?: TerminalOutputModalOptions,
 	) {
 		super(app);
 		this.title = title;
 		this.executor = executor;
+		this.cancellable = options?.cancellable ?? true;
 	}
 
 	onOpen(): void {
@@ -37,9 +54,17 @@ export class TerminalOutputModal extends Modal {
 
 	onClose(): void {
 		this.eventSink?.emit("ui.modal.closed", { name: "terminal-output" });
-		this.abort();
+		this.isClosed = true;
+		if (this.cancellable) {
+			this.abort();
+		} else if (this.isRunning) {
+			new Notice(
+				`${this.title} is still running. You will get a notice when it finishes.`,
+			);
+		}
 		this.contentEl.empty();
 		this.outputEl = null;
+		this.actionsEl = null;
 	}
 
 	private render(): void {
@@ -52,10 +77,17 @@ export class TerminalOutputModal extends Modal {
 		const actions = this.contentEl.createDiv({
 			cls: "qs-terminal-output-actions",
 		});
+		this.actionsEl = actions;
 
-		const cancelButton = actions.createEl("button", { text: "Cancel" });
-		cancelButton.setAttrs(qsDom("terminal-action", { value: "cancel" }));
-		cancelButton.addEventListener("click", () => this.abort());
+		if (this.cancellable) {
+			const cancelButton = actions.createEl("button", {
+				text: "Cancel",
+			});
+			cancelButton.setAttrs(
+				qsDom("terminal-action", { value: "cancel" }),
+			);
+			cancelButton.addEventListener("click", () => this.abort());
+		}
 
 		const copyButton = actions.createEl("button", { text: "Copy" });
 		copyButton.setAttrs(qsDom("terminal-action", { value: "copy" }));
@@ -86,15 +118,37 @@ export class TerminalOutputModal extends Modal {
 				onStdout: (line) => this.appendLine(line),
 				onStderr: (line) => this.appendLine(line, true),
 				signal: this.abortController.signal,
+				addAction: (label, onClick) => this.addAction(label, onClick),
 			});
+			if (this.isClosed) {
+				new Notice(`${this.title} finished.`);
+			}
 		} catch (error) {
 			const message =
 				error instanceof Error ? error.message : String(error);
 			this.appendLine(message, true);
-			new Notice(`Command failed: ${message}`);
+			// Nobody sees the output once the modal is closed, so keep the
+			// failure (and its next steps) on screen until dismissed.
+			new Notice(
+				`Command failed: ${message}`,
+				this.isClosed ? 0 : undefined,
+			);
 		} finally {
 			this.isRunning = false;
 		}
+	}
+
+	private addAction(label: string, onClick: () => void): void {
+		if (!this.actionsEl) return;
+		const button = this.actionsEl.createEl("button", {
+			cls: "mod-cta",
+			text: label,
+		});
+		button.setAttrs(qsDom("terminal-action", { value: "follow-up" }));
+		button.addEventListener("click", () => {
+			this.close();
+			onClick();
+		});
 	}
 
 	private abort(): void {
