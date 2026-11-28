@@ -87,6 +87,42 @@ describe("syncHandler", () => {
 		);
 	});
 
+	it("refuses to delete the whole site when no note is publishable", async () => {
+		const publisher = {
+			getPublishStatus: vi.fn(async () => ({
+				unpublished: [],
+				changed: [],
+				published: [],
+				deleted: ["a.md", "b.md"],
+			})),
+			publishBatch: vi.fn(),
+			deleteBatch: vi.fn(),
+		} as unknown as Publisher;
+		const plugin = buildPlugin({
+			getPublisher: vi.fn(
+				() => publisher,
+			) as unknown as () => Publisher | null,
+		});
+		Object.assign(plugin.settings, { vaultPath: "Blog/" });
+		Object.assign(plugin.app, {
+			vault: {
+				getMarkdownFiles: () => [],
+				getFolderByPath: () => null,
+			},
+			metadataCache: { getFileCache: () => null },
+		});
+		const handler = createSyncHandler(plugin);
+
+		const result = await handler(buildParams({}, ["force"]));
+
+		expect(result.success).toBe(false);
+		expect(result.error).toContain(
+			"Refusing to delete all 2 notes on the site",
+		);
+		expect(result.error).toContain('"Blog" does not exist');
+		expect(publisher.deleteBatch).not.toHaveBeenCalled();
+	});
+
 	it("skips deletions without force", async () => {
 		const fileA = { getVaultPath: () => "a.md" } as PublishFile;
 		const publisher = {

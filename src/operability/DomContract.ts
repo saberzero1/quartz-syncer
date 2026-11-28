@@ -19,6 +19,7 @@ export type QSDomRole =
 	| "pub-progress"
 	| "pub-target"
 	| "pub-error"
+	| "pub-nothing-publishable"
 	| "pub-retry"
 	| "wizard"
 	| "wizard-step"

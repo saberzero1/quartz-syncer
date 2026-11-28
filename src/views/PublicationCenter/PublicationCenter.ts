@@ -18,6 +18,10 @@ import type {
 	PublishStatus,
 } from "src/publisher/types";
 import { isMediaFile, isTextMediaFile } from "src/utils/mediaTypes";
+import {
+	diagnoseNothingPublishable,
+	type NothingPublishableDiagnosis,
+} from "src/publisher/NothingPublishable";
 import { joinVaultPath, stripVaultPath } from "src/utils/utils";
 import { DiffModal } from "src/views/DiffView/DiffModal";
 import {
@@ -88,6 +92,8 @@ export class PublicationCenter extends Modal {
 	private mediaMap = new Map<string, MediaEntry>();
 	private arbitraryMap = new Map<string, ArbitraryFileEntry>();
 	private mediaSources = new Map<string, Set<string>>();
+	/** Set while no note is publishable but the site has notes (#136). */
+	private nothingPublishable: NothingPublishableDiagnosis | null = null;
 	private tabButtons = new Map<TreeTab, HTMLButtonElement>();
 	private diffMode: DiffViewMode = "split";
 	private inlineScrollSync: ReturnType<typeof renderDiffView> = null;
@@ -568,6 +574,19 @@ export class PublicationCenter extends Modal {
 		this.tabButtons.set("advanced", advancedTab);
 		this.updateTabButtons();
 
+		this.nothingPublishable = this.status
+			? diagnoseNothingPublishable(this.app, this._plugin.settings, {
+					unpublished: this.status.unpublished.length,
+					changed: this.status.changed.length,
+					published: this.status.published.length,
+					deleted: this.status.deleted.length,
+				})
+			: null;
+
+		if (this.nothingPublishable) {
+			this.renderNothingPublishable(this.nothingPublishable);
+		}
+
 		const body = this.contentEl.createDiv({ cls: "pub-center-body" });
 		const leftColumn = body.createDiv({ cls: "pub-center-column-left" });
 
@@ -719,6 +738,37 @@ export class PublicationCenter extends Modal {
 		for (const [tab, button] of this.tabButtons) {
 			button.classList.toggle("is-active", tab === this.treeState.tab);
 		}
+	}
+
+	/**
+	 * Explains why every note on the site is listed as deleted. Deleting is
+	 * held back meanwhile: one click would remove the whole site, and this
+	 * state is almost always a setting that no longer matches the vault.
+	 */
+	private renderNothingPublishable(
+		diagnosis: NothingPublishableDiagnosis,
+	): void {
+		const banner = this.contentEl.createDiv({
+			cls: "pub-center-nothing-publishable",
+		});
+		banner.setAttrs({ ...qsDom("pub-nothing-publishable"), role: "alert" });
+
+		const title = banner.createDiv({
+			cls: "pub-center-nothing-publishable-title",
+		});
+		setIcon(title.createSpan(), "alert-triangle");
+		title.createSpan({
+			text: ` No note in this vault is publishable, so all ${diagnosis.deletedCount} notes on the site are listed as deleted.`,
+		});
+
+		const list = banner.createEl("ul");
+		for (const reason of diagnosis.reasons) {
+			list.createEl("li", { text: reason });
+		}
+
+		banner.createEl("p", {
+			text: "Deleting is turned off until a note is publishable again. Check the vault root folder and publish key in the settings.",
+		});
 	}
 
 	private renderEmptyState(): void {
@@ -1415,6 +1465,13 @@ export class PublicationCenter extends Modal {
 			return;
 		}
 
+		if (this.nothingPublishable) {
+			new Notice(
+				"Not deleting: no note is publishable, so this would remove the whole site. Check the vault root folder and publish key.",
+			);
+			return;
+		}
+
 		const { noteDeletions, repoDeletions } = this.collectDeletions();
 
 		if (noteDeletions.length === 0 && repoDeletions.length === 0) {
@@ -1578,7 +1635,11 @@ export class PublicationCenter extends Modal {
 			const { noteDeletions, repoDeletions } = this.collectDeletions();
 			const hasDeletions =
 				noteDeletions.length > 0 || repoDeletions.length > 0;
-			this.deleteButtonEl.disabled = disabled || !hasDeletions;
+			this.deleteButtonEl.disabled =
+				disabled || !hasDeletions || this.nothingPublishable !== null;
+			this.deleteButtonEl.title = this.nothingPublishable
+				? "Turned off while no note is publishable"
+				: "";
 		}
 	}
 
