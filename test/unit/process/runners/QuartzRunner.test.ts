@@ -53,6 +53,7 @@ describe("QuartzRunner", () => {
 			binary: "npx",
 			args: ["quartz", "upgrade"],
 			cwd: "/repo",
+			exclusive: "Quartz upgrade",
 			timeout: -1,
 		});
 	});
@@ -180,6 +181,50 @@ describe("QuartzRunner", () => {
 		);
 	});
 
+	it.each(["upgrade", "restore"] as const)(
+		"%s stops the preview server first",
+		async (method) => {
+			Platform.isWin = false;
+			const serveHandle = {
+				kill: vi.fn(),
+				stdout: { on: vi.fn() },
+				stderr: { on: vi.fn() },
+			};
+			setChildProcess({ execFile: vi.fn(() => serveHandle) });
+			const run = vi.fn().mockResolvedValue(successResult);
+			const runner = new QuartzRunner(
+				{ run } as unknown as ProcessRunner,
+				"/repo",
+			);
+			runner.serve(8080);
+			expect(runner.isServing).toBe(true);
+
+			await runner[method]();
+
+			expect(serveHandle.kill).toHaveBeenCalledWith("SIGTERM");
+			expect(runner.isServing).toBe(false);
+		},
+	);
+
+	it("refuses upgrade, restore and preview while an upgrade runs", async () => {
+		const run = vi.fn();
+		const runner = new QuartzRunner(
+			{ run, busyWith: "Quartz upgrade" } as unknown as ProcessRunner,
+			"/repo",
+		);
+		const busy =
+			"Quartz upgrade is running. Try again when it has finished.";
+
+		expect(await runner.upgrade()).toEqual({ ok: false, error: busy });
+		expect(await runner.restore()).toEqual({ ok: false, error: busy });
+		expect(runner.serve(8080)).toEqual({
+			ok: false,
+			error: busy,
+			process: null,
+		});
+		expect(run).not.toHaveBeenCalled();
+	});
+
 	it("sync passes through flags and message", async () => {
 		const run = vi.fn().mockResolvedValue(successResult);
 		const runner = new QuartzRunner(
@@ -220,6 +265,7 @@ describe("QuartzRunner", () => {
 			binary: "npx",
 			args: ["quartz", "restore"],
 			cwd: "/repo",
+			exclusive: "Quartz restore",
 			timeout: -1,
 		});
 	});

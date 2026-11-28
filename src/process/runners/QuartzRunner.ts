@@ -106,6 +106,20 @@ export class QuartzRunner {
 		return fallback || null;
 	}
 
+	/**
+	 * Refuses before stopping the preview server or touching the site, so a
+	 * second upgrade/restore/preview can't disturb one in progress (the
+	 * ProcessRunner refuses too, but only once the command is spawned).
+	 */
+	private refuseWhileBusy(): { ok: false; error: string } | null {
+		const busyWith = this.runner.busyWith;
+		if (!busyWith) return null;
+		return {
+			ok: false,
+			error: `${busyWith} is running. Try again when it has finished.`,
+		};
+	}
+
 	private resolveTimeout(timeout?: number): number | undefined {
 		if (timeout === undefined) return undefined;
 		if (timeout === -1) return 0;
@@ -127,10 +141,15 @@ export class QuartzRunner {
 		if (!cwd) {
 			return { ok: false, error: "Quartz repo path not set" };
 		}
+		const busy = this.refuseWhileBusy();
+		if (busy) return busy;
+		// The preview server watches content/, which upgrade moves away.
+		this.stopServe();
 		const result = await this.runner.run({
 			binary: "npx",
 			args: ["quartz", "upgrade"],
 			cwd,
+			exclusive: "Quartz upgrade",
 			// Never time out: upgrade moves content/ aside while it pulls, so a
 			// kill can leave the site without its content folder.
 			timeout: options?.timeout ?? NO_TIMEOUT,
@@ -275,6 +294,10 @@ export class QuartzRunner {
 					String(resolvedOptions.port),
 				]
 			: ["quartz", "build", "--serve"];
+		const busy = this.refuseWhileBusy();
+		if (busy) {
+			return { ok: false, error: busy.error, process: null };
+		}
 		const shell = requiresWindowsShell("npx");
 		try {
 			assertNoControlChars(args);
@@ -420,10 +443,14 @@ export class QuartzRunner {
 		if (!cwd) {
 			return { ok: false, error: "Quartz repo path not set" };
 		}
+		const busy = this.refuseWhileBusy();
+		if (busy) return busy;
+		this.stopServe();
 		const result = await this.runner.run({
 			binary: "npx",
 			args: ["quartz", "restore"],
 			cwd,
+			exclusive: "Quartz restore",
 			// Restore deletes content/ before copying the stash back.
 			timeout: options?.timeout ?? NO_TIMEOUT,
 			...(options?.signal ? { signal: options.signal } : {}),
