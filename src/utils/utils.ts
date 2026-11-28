@@ -366,67 +366,6 @@ function renderPromise(
 }
 
 /**
- * Surrounds the input with a callout block.
- * The depth of the callout block is determined by the depth parameter.
- *
- * @param input - The input text to surround with a callout block.
- * @param depth - The depth of the callout block (default is 1).
- * @returns The input text surrounded by a callout block.
- */
-function surroundWithCalloutBlock(input: string, depth: number = 1): string {
-	const tmp = input.split("\n");
-
-	const calloutSymbol = "> ".repeat(depth);
-
-	// The first line continues the callout line the query started on, which already has
-	// its `>` markers. No space is added before it: a table header indented past the
-	// delimiter row (`>  | a |` over `> | --- |`) is not a table in Obsidian.
-	return tmp.join(`\n${calloutSymbol}`);
-}
-
-/**
- * Checks if a query is inside a callout block.
- * Removes the callout symbols and re-join sanitized parts.
- * Also returns the boolean that indicates if the query was inside a callout.
- *
- * @param query - The query to sanitize.
- * @returns
- */
-function sanitizeQuery(query: string): {
-	isInsideCalloutDepth: number;
-	finalQuery: string;
-} {
-	let isInsideCalloutDepth = 0;
-	const parts = query.split("\n");
-	const sanitized: string[] = [];
-
-	for (const part of parts) {
-		let depthPivot = 0;
-
-		if (part.startsWith(">")) {
-			depthPivot += 1;
-			let intermediate = part.substring(1).trim();
-
-			while (intermediate.startsWith(">")) {
-				intermediate = intermediate.substring(1).trim();
-				depthPivot += 1;
-			}
-			sanitized.push(intermediate);
-		} else {
-			sanitized.push(part);
-		}
-		isInsideCalloutDepth = Math.max(isInsideCalloutDepth, depthPivot);
-	}
-	let finalQuery = query;
-
-	if (isInsideCalloutDepth > 0) {
-		finalQuery = sanitized.join("\n");
-	}
-
-	return { isInsideCalloutDepth, finalQuery };
-}
-
-/**
  * Sanitizes HTML content to a string.
  * It removes unwanted elements, cleans internal links, converts callouts to Quartz-compatible format,
  * and unwraps the container to remove unnecessary wrapper elements.
@@ -755,8 +694,6 @@ export {
 	cleanQueryResult,
 	renderPromise,
 	sanitizeHTMLToString,
-	surroundWithCalloutBlock,
-	sanitizeQuery,
 	removeUnwantedElements,
 	svgToData,
 	batchParallel,

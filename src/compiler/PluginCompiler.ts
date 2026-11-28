@@ -22,6 +22,74 @@ import {
 	perfMetricsEnabled,
 } from "src/operability/PerfMetrics";
 
+/** Blockquote markers and list markers at the start of a line. */
+const CONTAINER_PREFIX_REGEX =
+	/^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/;
+
+/**
+ * The prefix every continuation line of a block starting at `index` carries:
+ * the `>` markers of the callouts and blockquotes around it, and the
+ * indentation of the list items around it (a list marker counts as spaces).
+ * Empty for a block at the top level, and for an inline query after text.
+ *
+ * @param text - The note.
+ * @param index - Where the block starts.
+ * @returns The continuation prefix.
+ */
+export function continuationPrefix(text: string, index: number): string {
+	const lineStart = text.lastIndexOf("\n", index - 1) + 1;
+	const lead = text.slice(lineStart, index);
+	const container = CONTAINER_PREFIX_REGEX.exec(lead)?.[0] ?? "";
+
+	return container.replace(/[-*+]|\d{1,9}[.)]/g, (marker) =>
+		" ".repeat(marker.length),
+	);
+}
+
+/**
+ * Removes the continuation prefix from every line after the first, and from
+ * the first too when `firstLineToo` is set. A line may carry it without its
+ * trailing space (`>` on an empty callout line).
+ */
+export function removeContinuation(
+	value: string,
+	prefix: string,
+	firstLineToo = false,
+): string {
+	if (prefix === "" || (!value.includes("\n") && !firstLineToo)) {
+		return value;
+	}
+
+	const bare = prefix.trimEnd();
+
+	return value
+		.split("\n")
+		.map((line, index) => {
+			if (index === 0 && !firstLineToo) return line;
+			if (line.startsWith(prefix)) return line.slice(prefix.length);
+			if (bare !== "" && line.startsWith(bare)) {
+				return line.slice(bare.length);
+			}
+
+			return line;
+		})
+		.join("\n");
+}
+
+/** Adds the continuation prefix to every line after the first. */
+export function addContinuation(value: string, prefix: string): string {
+	if (prefix === "" || !value.includes("\n")) return value;
+
+	const bare = prefix.trimEnd();
+
+	return value
+		.split("\n")
+		.map((line, index) =>
+			index === 0 ? line : line === "" ? bare : prefix + line,
+		)
+		.join("\n");
+}
+
 export class PluginCompiler {
 	app: App;
 	settings: QuartzSyncerSettings;
@@ -166,10 +234,29 @@ export class PluginCompiler {
 
 				if (isInsideRange(match.index, skipRanges)) continue;
 
+				// A query inside a callout, blockquote or list item has that
+				// container's prefix (`> `, indentation) on every line after its
+				// first. The integration gets the query without it, and every line
+				// of its output after the first gets it back, so the output stays
+				// inside the container.
+				const continuation = continuationPrefix(text, match.index);
+				const fullMatch = match[0];
 				const patternMatch: PatternMatch = {
 					descriptor,
-					fullMatch: match[0],
-					captures: match.slice(1),
+					fullMatch: removeContinuation(fullMatch, continuation),
+					captures: match.slice(1).map((capture?: string) => {
+						if (capture === undefined) return "";
+
+						// A capture that starts a line (the query body after
+						// ```dataview\n) carries the prefix on its first line too.
+						const at = fullMatch.indexOf(capture);
+
+						return removeContinuation(
+							capture,
+							continuation,
+							at > 0 && fullMatch[at - 1] === "\n",
+						);
+					}),
 				};
 
 				matched = true;
@@ -178,9 +265,9 @@ export class PluginCompiler {
 
 				// Dataview renders links with `target="_blank"`; Quartz opens
 				// internal links itself.
-				const output = result.text.replace(
-					DATAVIEW_LINK_TARGET_BLANK_REGEX,
-					"",
+				const output = addContinuation(
+					result.text.replace(DATAVIEW_LINK_TARGET_BLANK_REGEX, ""),
+					continuation,
 				);
 
 				edits.push({

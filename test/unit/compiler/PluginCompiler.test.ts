@@ -469,3 +469,91 @@ describe("PluginCompiler — where queries run", () => {
 		);
 	});
 });
+
+describe("PluginCompiler — query output inside callouts and lists", () => {
+	const fence: PatternDescriptor = {
+		id: "block",
+		pattern: /```(?:dataview|dataviewjs|cardlink)\s(.+?)```/gms,
+		type: "block",
+	};
+	const table = "| A | B |\n| --- | --- |\n| 1 | [[n\\|x]] |\n";
+
+	async function run(input: string, output = table) {
+		const seen: string[] = [];
+		vi.mocked(integrationRegistry.getVaultDependentEnabled).mockReturnValue(
+			[],
+		);
+		vi.mocked(integrationRegistry.getEnabled).mockReturnValue([
+			makeIntegration([fence], (match) => {
+				seen.push(match.captures[0] ?? "");
+				return output;
+			}),
+		]);
+		const file = Object.assign(Object.create(PublishFile.prototype), {
+			dynamicSources: [],
+		}) as PublishFile;
+
+		const text = await new PluginCompiler(
+			new App(),
+			makeSettings(),
+		).compile(file)(input);
+
+		return { text, seen };
+	}
+
+	it("keeps a block's output inside its callout, for any query type", async () => {
+		const { text, seen } = await run(
+			"> [!info]\n> ```dataviewjs\n> dv.table([], [])\n> ```\n",
+		);
+
+		expect(seen).toEqual(["dv.table([], [])\n"]);
+		expect(text).toBe(
+			"> [!info]\n> | A | B |\n> | --- | --- |\n> | 1 | [[n\\|x]] |\n>\n",
+		);
+	});
+
+	it("keeps it inside a nested callout", async () => {
+		const { text, seen } = await run(
+			"> [!a]\n> > [!b]\n> > ```dataview\n> > LIST\n> > ```\n",
+			"- one\n- two",
+		);
+
+		expect(seen).toEqual(["LIST\n"]);
+		expect(text).toBe("> [!a]\n> > [!b]\n> > - one\n> > - two\n");
+	});
+
+	it("keeps it inside a list item", async () => {
+		const { text, seen } = await run(
+			"- item\n  ```dataview\n  LIST\n  ```\n- next\n",
+			"- one\n- two",
+		);
+
+		expect(seen).toEqual(["LIST\n"]);
+		expect(text).toBe("- item\n  - one\n  - two\n- next\n");
+	});
+
+	it("keeps it inside a callout inside a list item", async () => {
+		const { text, seen } = await run(
+			"- item\n  > ```dataview\n  > LIST\n  > ```\n",
+			"- one\n- two",
+		);
+
+		expect(seen).toEqual(["LIST\n"]);
+		expect(text).toBe("- item\n  > - one\n  > - two\n");
+	});
+
+	it("hands a card link's YAML over without the callout markers", async () => {
+		const { seen } = await run(
+			"> [!note]\n> ```cardlink\n> url: https://example.com\n> title: Example\n> ```\n",
+			"<div>card</div>",
+		);
+
+		expect(seen).toEqual(["url: https://example.com\ntitle: Example\n"]);
+	});
+
+	it("leaves a top-level block's output unprefixed", async () => {
+		const { text } = await run("```dataview\nLIST\n```\n", "- one\n- two");
+
+		expect(text).toBe("- one\n- two\n");
+	});
+});
