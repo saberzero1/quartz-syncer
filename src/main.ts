@@ -52,6 +52,11 @@ import { HubDetectionCache } from "src/services/HubDetectionCache";
 import { QuartzCompatibility } from "src/quartz/QuartzCompatibility";
 import { CacheMaintenanceService } from "src/services/CacheMaintenanceService";
 import {
+	loadDeviceSettings,
+	saveDeviceSettings,
+	sharedSettingsDiffer,
+} from "src/models/deviceSettings";
+import {
 	disablePerfMetrics,
 	enablePerfMetrics,
 } from "src/operability/PerfMetrics";
@@ -419,6 +424,47 @@ export default class QuartzSyncer extends Plugin {
 			unknown
 		>;
 
+		// Writing back unconditionally made every startup overwrite data.json,
+		// so a device starting with an older synced copy pushed it over the
+		// newer one (#136). Only a migration or an upgrade needs a write.
+		if (this.readSettings(persisted)) {
+			await this.saveSettings();
+		}
+
+		this.secretStorageService = new SecretStorageService(this.app);
+
+		await this.secretStorageService.migrateFromSettings(this.settings, () =>
+			this.saveSettings(),
+		);
+	}
+
+	/**
+	 * Called by Obsidian when data.json changes on disk, usually because
+	 * Obsidian Sync delivered another device's settings. Takes over the shared
+	 * settings and keeps this device's own (`DEVICE_SETTING_KEYS`).
+	 * Nothing is written back, so two devices never answer each other's
+	 * change with a change of their own.
+	 */
+	async onExternalSettingsChange(): Promise<void> {
+		const persisted = ((await this.loadData()) ?? {}) as Record<
+			string,
+			unknown
+		>;
+		const current = this.settings;
+
+		this.readSettings(persisted);
+		// Compilers and services hold the settings object itself.
+		this.settings = Object.assign(current, this.settings);
+		this.applySettingsChange();
+	}
+
+	/**
+	 * Builds {@link settings} from a data.json record: defaults, migrations,
+	 * then this device's own values.
+	 *
+	 * @returns Whether data.json needs writing back (a shared value changed).
+	 */
+	private readSettings(persisted: Record<string, unknown>): boolean {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, persisted);
 
 		this.migrateGitHubSettings();
@@ -430,12 +476,20 @@ export default class QuartzSyncer extends Plugin {
 		this.migratePublishTargetV5(persisted);
 		this.migrateDeprecatedSettingsV6();
 		this.settings.pluginVersion = this.appVersion;
-		await this.saveSettings();
 
-		this.secretStorageService = new SecretStorageService(this.app);
+		const device = loadDeviceSettings(this.app);
 
-		await this.secretStorageService.migrateFromSettings(this.settings, () =>
-			this.saveSettings(),
+		if (device) {
+			Object.assign(this.settings, device);
+		} else {
+			// First start on this device since device settings were split off:
+			// adopt what data.json holds, as every earlier version did.
+			saveDeviceSettings(this.app, this.settings);
+		}
+
+		return sharedSettingsDiffer(
+			persisted,
+			this.settings as unknown as Record<string, unknown>,
 		);
 	}
 
@@ -620,7 +674,15 @@ export default class QuartzSyncer extends Plugin {
 	}
 
 	async saveSettings(): Promise<void> {
+		saveDeviceSettings(this.app, this.settings);
+		// Device keys are still written, for versions that read them from
+		// data.json and as the starting point for a device seen for the first
+		// time, but a device with its own values ignores them.
 		await this.saveData(this.settings);
+		this.applySettingsChange();
+	}
+
+	private applySettingsChange(): void {
 		this.invalidateCachedInstances();
 		this.syncStatusCacheDestination();
 		this.statusCache?.invalidate();

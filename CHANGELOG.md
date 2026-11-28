@@ -4,6 +4,8 @@
 
 ### Upgrade notes
 
+"Publish to", "Local Quartz repo path", "Enable system commands", "Auto-publish interval" and "Remote fetch interval" are now stored per device. Each device starts from the value in its synced settings the first time it runs this version, so check "Publish to" and the repository path on each device after upgrading.
+
 Cache databases are now scoped per vault. Obsidian shares IndexedDB across an installation, so two vaults could previously share a repository clone or a compiled-output cache — the first could let two vaults publishing to the same remote overwrite each other's staged commits, and the second could serve one vault's compiled output to another.
 
 As a result, the first publish after upgrading performs a one-time re-clone of the Quartz repository and a one-time recompile of published notes. Both happen lazily on first use rather than at startup, but large vaults and large repositories will notice the delay once. Databases from earlier versions are left in place so that downgrading still works.
@@ -21,6 +23,8 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 - Auto-publish no longer deletes notes from the site, as the documentation already said. A note only counts as deleted because it is on the site but not publishable on this device right now, which a half-typed vault root folder, a changed publish key or notes Obsidian Sync has not delivered yet also cause, and auto-publish then removed those pages unseen. Delete from the Publication Center or with `sync force`
 
 ### Fixed
+- With Obsidian Sync syncing plugin settings, one device no longer overwrites another's local repository path, publish destination, system-command permission or intervals. Those settings are kept per device, outside the synced `data.json` (#136)
+- Settings changed on another device and delivered by Obsidian Sync take effect without restarting Obsidian, and starting Obsidian no longer rewrites `data.json` when nothing changed, so a device starting with an older copy no longer pushes it over the newer one (#136)
 - Query output stays inside the callout, blockquote or list item its query is written in, for every integration: DataviewJS, Datacore, Fantasy Statblocks and Auto Card Link as well as Dataview, and in list items and callouts inside list items as well as callouts. Before, a list query's results after the first fell out of the list item, a query in a callout inside a list item was published as its code, and card links and statblocks in a callout got the callout's `>` markers in their YAML
 - "Allow large full clones" now applies to publishing and the Publication Center, not only to the connection test and the CLI. With it on, publishing kept refusing a large repository on a Git server that cannot do partial clones
 - Auto-publish failures are shown. A rejected push, an expired token, notes it had to skip or a failed orphan cleanup were only logged, so auto-publish could fail on every run unnoticed. Each distinct problem is shown once, and again if it comes back after a successful publish
