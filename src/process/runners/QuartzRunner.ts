@@ -81,6 +81,10 @@ export type QuartzPluginPruneOptions = QuartzRunnerOptions & {
 	dryRun?: boolean;
 };
 
+/** ProcessRunner's sentinel for "never time out". */
+const NO_TIMEOUT = -1;
+const PLUGIN_INSTALL_TIMEOUT_MS = 120_000;
+
 export class QuartzRunner {
 	private runner: ProcessRunner;
 	private cwd?: string | (() => string | undefined);
@@ -127,9 +131,9 @@ export class QuartzRunner {
 			binary: "npx",
 			args: ["quartz", "upgrade"],
 			cwd,
-			...(options?.timeout !== undefined
-				? { timeout: options.timeout }
-				: {}),
+			// Never time out: upgrade moves content/ aside while it pulls, so a
+			// kill can leave the site without its content folder.
+			timeout: options?.timeout ?? NO_TIMEOUT,
 			...(options?.signal ? { signal: options.signal } : {}),
 			...(options?.onStdout ? { onStdout: options.onStdout } : {}),
 			...(options?.onStderr ? { onStderr: options.onStderr } : {}),
@@ -228,16 +232,12 @@ export class QuartzRunner {
 		if (!cwd) {
 			return { ok: false, error: "Quartz repo path not set" };
 		}
-		const config = {
-			binary: "npx" as const,
+		const result = await this.runner.run({
+			binary: "npx",
 			args: ["quartz", "build"],
 			cwd,
-		};
-		const result = await this.runner.run({
-			...config,
-			...(options?.timeout !== undefined
-				? { timeout: options.timeout }
-				: {}),
+			// A real site takes longer than ProcessRunner's 30 s default.
+			timeout: options?.timeout ?? NO_TIMEOUT,
 			...(options?.signal ? { signal: options.signal } : {}),
 			...(options?.onStdout ? { onStdout: options.onStdout } : {}),
 			...(options?.onStderr ? { onStderr: options.onStderr } : {}),
@@ -424,9 +424,8 @@ export class QuartzRunner {
 			binary: "npx",
 			args: ["quartz", "restore"],
 			cwd,
-			...(options?.timeout !== undefined
-				? { timeout: options.timeout }
-				: {}),
+			// Restore deletes content/ before copying the stash back.
+			timeout: options?.timeout ?? NO_TIMEOUT,
 			...(options?.signal ? { signal: options.signal } : {}),
 			...(options?.onStdout ? { onStdout: options.onStdout } : {}),
 			...(options?.onStderr ? { onStderr: options.onStderr } : {}),
@@ -468,7 +467,10 @@ export class QuartzRunner {
 			binary: "npx",
 			args,
 			cwd,
-			timeout: options?.timeout ?? 120000,
+			// --latest fetches every plugin's newest release; let it finish.
+			timeout:
+				options?.timeout ??
+				(options?.latest ? NO_TIMEOUT : PLUGIN_INSTALL_TIMEOUT_MS),
 			...(options?.signal ? { signal: options.signal } : {}),
 			...(options?.onStdout ? { onStdout: options.onStdout } : {}),
 			...(options?.onStderr ? { onStderr: options.onStderr } : {}),

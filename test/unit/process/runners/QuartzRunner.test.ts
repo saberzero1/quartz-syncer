@@ -41,7 +41,7 @@ describe("QuartzRunner", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("upgrade calls npx quartz upgrade, not update", async () => {
+	it("upgrade calls npx quartz upgrade, not update, without a timeout", async () => {
 		const run = vi.fn().mockResolvedValue(successResult);
 		const runner = new QuartzRunner(
 			{ run } as unknown as ProcessRunner,
@@ -49,14 +49,47 @@ describe("QuartzRunner", () => {
 		);
 		await runner.upgrade();
 
-		expect(run).toHaveBeenCalledWith(
-			expect.objectContaining({
-				binary: "npx",
-				args: ["quartz", "upgrade"],
-				cwd: "/repo",
-			}),
-		);
+		expect(run).toHaveBeenCalledWith({
+			binary: "npx",
+			args: ["quartz", "upgrade"],
+			cwd: "/repo",
+			timeout: -1,
+		});
 	});
+
+	it.each(["upgrade", "build", "restore"] as const)(
+		"%s reaches execFile with no timeout (0), not the 30 s default",
+		async (method) => {
+			Platform.isWin = false;
+			const execFile = vi.fn(
+				(
+					_file: string,
+					_args: string[],
+					_options: unknown,
+					callback: (
+						error: null,
+						stdout: string,
+						stderr: string,
+					) => void,
+				) => {
+					callback(null, "", "");
+					return { kill: vi.fn() };
+				},
+			);
+			setChildProcess({ execFile });
+			ProcessRunner.resetChildProcessCache();
+			const runner = new QuartzRunner(new ProcessRunner(), "/repo");
+
+			await runner[method]();
+
+			expect(execFile).toHaveBeenCalledWith(
+				"npx",
+				["quartz", method],
+				expect.objectContaining({ timeout: 0 }),
+				expect.any(Function),
+			);
+		},
+	);
 
 	it("pluginAdd calls correct args", async () => {
 		const run = vi.fn().mockResolvedValue(successResult);
@@ -187,10 +220,27 @@ describe("QuartzRunner", () => {
 			binary: "npx",
 			args: ["quartz", "restore"],
 			cwd: "/repo",
+			timeout: -1,
 		});
 	});
 
-	it("pluginInstall uses timeout and flags", async () => {
+	it("pluginInstall without --latest keeps the 2 minute timeout", async () => {
+		const run = vi.fn().mockResolvedValue(successResult);
+		const runner = new QuartzRunner(
+			{ run } as unknown as ProcessRunner,
+			"/repo",
+		);
+		await runner.pluginInstall();
+
+		expect(run).toHaveBeenCalledWith({
+			binary: "npx",
+			args: ["quartz", "plugin", "install"],
+			cwd: "/repo",
+			timeout: 120000,
+		});
+	});
+
+	it("pluginInstall --latest runs without a timeout", async () => {
 		const run = vi.fn().mockResolvedValue(successResult);
 		const runner = new QuartzRunner(
 			{ run } as unknown as ProcessRunner,
@@ -215,7 +265,7 @@ describe("QuartzRunner", () => {
 				"--dry-run",
 			],
 			cwd: "/repo",
-			timeout: 120000,
+			timeout: -1,
 		});
 	});
 
@@ -306,6 +356,7 @@ describe("QuartzRunner", () => {
 			binary: "npx",
 			args: ["quartz", "build"],
 			cwd: "/repo",
+			timeout: -1,
 		});
 	});
 

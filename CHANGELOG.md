@@ -9,6 +9,7 @@ Cache databases are now scoped per vault. Obsidian shares IndexedDB across an in
 As a result, the first publish after upgrading performs a one-time re-clone of the Quartz repository and a one-time recompile of published notes. Both happen lazily on first use rather than at startup, but large vaults and large repositories will notice the delay once. Databases from earlier versions are left in place so that downgrading still works.
 
 ### Fixed
+- Quartz upgrade, build, restore and `plugin install --latest` run without a time limit; upgrade and build were killed after 30 seconds, and an upgrade killed while it pulls leaves the site's `content` folder in `.quartz-cache/content-cache`
 - Quartz Hub's "Update" button (now "Upgrade") and the `upgrade` CLI command run `npx quartz upgrade`; they ran `npx quartz update`, which on Quartz 5.0 only updates plugins
 - Notes whose emphasis is nested in emphasis that can't be written with `_` (such as one opening on a line break) keep their formatting when published (remark-obsidian 2.2.6)
 - Compiling long notes with many tables or lists uses far less memory (remark-obsidian 2.2.6)
