@@ -1,4 +1,5 @@
-export const FRONTMATTER_REGEX = /^\s*?---\n([\s\S]*?)\n---/g;
+// The body is optional, so an empty block (`---\n---`) is frontmatter too.
+export const FRONTMATTER_REGEX = /^\s*?---\n(?:([\s\S]*?)\n)?---/g;
 
 export const BLOCKREF_REGEX = /(\^\w+(\n|$))/g;
 

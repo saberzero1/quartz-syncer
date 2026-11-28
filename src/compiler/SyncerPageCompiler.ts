@@ -306,13 +306,19 @@ export class SyncerPageCompiler {
 
 	/**
 	 * Converts the front matter of the file to a string.
-	 * It replaces the front matter in the text with the compiled front matter from the file.
+	 * It replaces the front matter in the text with the compiled front matter from the file,
+	 * or prepends it to a note that has none: Quartz drops a page without `publish: true`
+	 * (ExplicitPublish), and the compiled front matter also carries titles and dates.
 	 *
 	 * @param file - The file to compile the front matter for.
 	 * @returns A function that takes the text to compile and returns the compiled text.
 	 */
 	convertFrontMatter: TCompilerStep = (file) => (text) => {
 		const compiledFrontmatter = file.getCompiledFrontmatter(text);
+
+		if (!new RegExp(FRONTMATTER_REGEX.source).test(text)) {
+			return compiledFrontmatter + text;
+		}
 
 		return text.replace(FRONTMATTER_REGEX, () => compiledFrontmatter);
 	};

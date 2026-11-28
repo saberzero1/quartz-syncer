@@ -69,6 +69,16 @@ describe("regexes", () => {
 			expect(matches).toHaveLength(1);
 		});
 
+		it("matches an empty frontmatter block", () => {
+			const matches = allMatches(FRONTMATTER_REGEX, `---\n---\nBody`);
+			expect(matches).toHaveLength(1);
+		});
+
+		it("does not match a note without frontmatter", () => {
+			const matches = allMatches(FRONTMATTER_REGEX, `# Title\n\n---\n`);
+			expect(matches).toHaveLength(0);
+		});
+
 		it("matches frontmatter containing wikilinks (the bug scenario)", () => {
 			const text = `---\nrelated: "[[Some Note|Display]]"\n---\n\nBody with [[link]]`;
 			const matches = allMatches(FRONTMATTER_REGEX, text);

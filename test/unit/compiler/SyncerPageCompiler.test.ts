@@ -837,7 +837,7 @@ describe("SyncerPageCompiler", () => {
 			expect(result).not.toContain("draft: true");
 		});
 
-		it("returns text unchanged when no frontmatter exists", () => {
+		it("prepends compiled frontmatter when the note has none", () => {
 			const { compiler } = makeCompiler();
 
 			const file = makeMockPublishFile({
@@ -847,7 +847,37 @@ describe("SyncerPageCompiler", () => {
 			const input = "Just body content, no frontmatter.";
 			const result = compiler.convertFrontMatter(file)(input);
 
-			expect(result).toBe(input);
+			expect(result).toBe(
+				"---\npublish: true\n---\nJust body content, no frontmatter.",
+			);
+		});
+
+		it("replaces an empty frontmatter block instead of adding a second", () => {
+			const { compiler } = makeCompiler();
+
+			const file = makeMockPublishFile({
+				compiledFrontmatter: "---\npublish: true\n---\n",
+			});
+
+			const result = compiler.convertFrontMatter(file)("---\n---\nBody");
+
+			expect(result).toBe("---\npublish: true\n---\n\nBody");
+		});
+
+		it("publishes a note without frontmatter with publish: true", async () => {
+			const { compiler } = makeCompiler();
+
+			const file = makeMockPublishFile({
+				cachedReadValue: "# Heading\n\nBody\n",
+				compiledFrontmatter: "---\npublish: true\n---\n",
+			});
+
+			const text = await compiler.runCompilerSteps(file, [
+				compiler.convertFrontMatter,
+				compiler.astTransform,
+			])("# Heading\n\nBody\n");
+
+			expect(text).toBe("---\npublish: true\n---\n\n# Heading\n\nBody\n");
 		});
 	});
 
