@@ -159,8 +159,11 @@ export class FrontmatterCompiler {
 					publishedFrontMatter["permalink"] =
 						baseFrontMatter["permalink"];
 				} else if (this.settings.usePermalink) {
+					// Quartz 5.1+ serves a page at its permalink, so the note's
+					// extension must not be part of it (`/folder/note`, not
+					// `/folder/note.md`).
 					publishedFrontMatter["permalink"] = sanitizePermalink(
-						baseFrontMatter["permalink"] ?? file.getVaultPath(),
+						file.getVaultPath().replace(/\.md$/i, ""),
 					);
 				}
 

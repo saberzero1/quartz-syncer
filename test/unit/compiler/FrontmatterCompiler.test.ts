@@ -496,7 +496,21 @@ describe("FrontmatterCompiler", () => {
 
 			const result = compilerPrivate.addPermalink(file)({}, {});
 
-			expect(result.permalink).toBe("/notes/test.md");
+			expect(result.permalink).toBe("/notes/test");
+		});
+
+		it("keeps dots in the note's name", () => {
+			const compiler = makeCompiler({ usePermalink: true });
+
+			const compilerPrivate =
+				compiler as unknown as PrivateFrontmatterCompiler;
+			const file = makeMockPublishFile({
+				vaultPath: "folder/v1.2 notes.md",
+			});
+
+			const result = compilerPrivate.addPermalink(file)({}, {});
+
+			expect(result.permalink).toBe("/folder/v1.2 notes");
 		});
 
 		it("does not add permalink when usePermalink is false", () => {
