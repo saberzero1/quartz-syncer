@@ -621,6 +621,86 @@ describe("FrontmatterCompiler", () => {
 		});
 	});
 
+	describe("publishing properties", () => {
+		it("passes password and unlisted through with include all properties off", () => {
+			const compiler = makeCompiler({ includeAllFrontmatter: false });
+			const file = makeMockPublishFile();
+
+			const result = parseYaml(
+				compiler
+					.compile(file, {
+						password: "hunter2",
+						unlisted: true,
+						stealth: true,
+						secret: "not published",
+					} as FrontMatterCache)
+					.slice(4, -4),
+			) as Record<string, unknown>;
+
+			expect(result).toMatchObject({
+				publish: true,
+				password: "hunter2",
+				unlisted: true,
+				stealth: true,
+			});
+			expect(result).not.toHaveProperty("secret");
+		});
+
+		it("keeps a numeric password", () => {
+			const compiler = makeCompiler();
+
+			const compilerPrivate =
+				compiler as unknown as PrivateFrontmatterCompiler;
+
+			const result = compilerPrivate.addDefaultPassThrough(
+				{ password: 1234 },
+				{},
+			);
+
+			expect(result.password).toBe(1234);
+		});
+
+		it("passes note-properties overrides through, including false", () => {
+			const compiler = makeCompiler();
+
+			const compilerPrivate =
+				compiler as unknown as PrivateFrontmatterCompiler;
+
+			const result = compilerPrivate.addDefaultPassThrough(
+				{
+					"quartz-properties": false,
+					"quartz-properties-collapse": true,
+					quartzProperties: true,
+					quartzPropertiesCollapse: false,
+					unlisted: false,
+				},
+				{},
+			);
+
+			expect(result).toEqual({
+				"quartz-properties": false,
+				"quartz-properties-collapse": true,
+				quartzProperties: true,
+				quartzPropertiesCollapse: false,
+				unlisted: false,
+			});
+		});
+
+		it("omits publishing properties that are not set", () => {
+			const compiler = makeCompiler();
+
+			const compilerPrivate =
+				compiler as unknown as PrivateFrontmatterCompiler;
+
+			const result = compilerPrivate.addDefaultPassThrough(
+				{ password: "", unlisted: null },
+				{},
+			);
+
+			expect(result).toEqual({});
+		});
+	});
+
 	describe("addTags", () => {
 		it("splits comma-delimited tags string", () => {
 			const compiler = makeCompiler();

@@ -61,6 +61,26 @@ function parseStringOrArray(
 	return [];
 }
 
+/**
+ * Properties that change how Quartz publishes or shows a page, so they are passed through
+ * whenever they are set, even when "Include all properties" is off. Dropping them silently
+ * changes the published page: a note with a `password` would be published unencrypted.
+ *
+ * - `password`, `unlisted`, `stealth`: Quartz's encrypted-pages and unlisted-pages plugins
+ *   (enabled by default).
+ * - `quartz-properties`, `quartz-properties-collapse` (and their camelCase spellings): the
+ *   note-properties plugin's per-note overrides, where `false` is meaningful.
+ */
+const PUBLISHING_PROPERTIES = [
+	"password",
+	"unlisted",
+	"stealth",
+	"quartz-properties",
+	"quartzProperties",
+	"quartz-properties-collapse",
+	"quartzPropertiesCollapse",
+] as const;
+
 export class FrontmatterCompiler {
 	private readonly settings: QuartzSyncerSettings;
 
@@ -191,6 +211,14 @@ export class FrontmatterCompiler {
 			if (baseFrontMatter["enableToc"]) {
 				publishedFrontMatter["enableToc"] =
 					baseFrontMatter["enableToc"];
+			}
+
+			for (const key of PUBLISHING_PROPERTIES) {
+				const value = baseFrontMatter[key];
+
+				if (value !== undefined && value !== null && value !== "") {
+					publishedFrontMatter[key] = value;
+				}
 			}
 		}
 
