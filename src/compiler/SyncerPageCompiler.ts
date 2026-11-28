@@ -24,6 +24,7 @@ import type { Root, Link, Image } from "mdast";
 const REMARK_OBSIDIAN_OPTIONS = { keepComments: false } as const;
 import { visit } from "unist-util-visit";
 import { PublishFile } from "src/publishFile/PublishFile";
+import { resolveSocialImage } from "src/compiler/frontmatterImage";
 import { PluginCompiler } from "src/compiler/PluginCompiler";
 import { escapeTableWikilinks } from "src/compiler/tableRows";
 import { DataStore } from "src/cache/DataStore";
@@ -479,6 +480,16 @@ export class SyncerPageCompiler {
 			}
 		}
 
+		const socialImage = resolveSocialImage(
+			this.metadataCache,
+			cache?.frontmatter,
+			file.getPath(),
+		);
+
+		if (socialImage && !assets.includes(socialImage.path)) {
+			assets.push(socialImage.path);
+		}
+
 		return assets;
 	};
 
@@ -489,6 +500,21 @@ export class SyncerPageCompiler {
 			const assets: Array<DeferredAsset> = [];
 
 			const cache = this.metadataCache.getCache(filePath);
+
+			// The image a `socialImage`, `image` or `cover` property names; the
+			// compiled frontmatter already points at its published path.
+			const socialImage = resolveSocialImage(
+				this.metadataCache,
+				cache?.frontmatter,
+				filePath,
+			);
+
+			if (socialImage) {
+				assets.push({
+					path: socialImage.path,
+					vaultPath: socialImage.path,
+				});
+			}
 
 			if (!cache?.embeds && !cache?.links) {
 				return [this.stripVaultPathFromLinks(text), assets];
@@ -524,10 +550,16 @@ export class SyncerPageCompiler {
 							filePath,
 						)?.path ?? blobLinkText;
 
-					assets.push({
-						path: blobFullPath,
-						vaultPath: linkedFile.path,
-					});
+					if (
+						!assets.some(
+							(asset) => asset.vaultPath === linkedFile.path,
+						)
+					) {
+						assets.push({
+							path: blobFullPath,
+							vaultPath: linkedFile.path,
+						});
+					}
 
 					const isWikilink = embed.original.startsWith("![[");
 					let replacement: string;

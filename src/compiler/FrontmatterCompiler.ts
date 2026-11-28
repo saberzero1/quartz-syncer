@@ -94,9 +94,16 @@ export class FrontmatterCompiler {
 	 *
 	 * @param file - The file to compile the frontmatter for.
 	 * @param frontmatter - The frontmatter of the file.
+	 * @param socialImagePath - Where the vault image the note's `socialImage`, `image` or `cover`
+	 * names is published (relative to the content folder), when it names one. It replaces the
+	 * value, which Quartz would otherwise read as a path in `static/`.
 	 * @returns The compiled frontmatter as a string.
 	 */
-	compile(file: PublishFile, frontmatter: FrontMatterCache): string {
+	compile(
+		file: PublishFile,
+		frontmatter: FrontMatterCache,
+		socialImagePath?: string,
+	): string {
 		const fileFrontMatter = { ...frontmatter };
 		delete fileFrontMatter["position"];
 
@@ -134,9 +141,18 @@ export class FrontmatterCompiler {
 			publishedFrontMatter,
 		);
 
+		if (socialImagePath) {
+			publishedFrontMatter["socialImage"] = socialImagePath;
+		}
+
 		const fullFrontMatter = this.settings.includeAllFrontmatter
 			? { ...publishedFrontMatter, ...fileFrontMatter }
 			: publishedFrontMatter;
+
+		// The note's own `socialImage` names the same image as a vault link.
+		if (socialImagePath) {
+			fullFrontMatter["socialImage"] = socialImagePath;
+		}
 
 		const frontMatterString =
 			this.settings.frontmatterFormat === "json"

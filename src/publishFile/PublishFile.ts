@@ -29,6 +29,7 @@ import {
 	DATAVIEW_INLINE_FIELD_REGEX,
 } from "src/utils/regexes";
 import { getDynamicSources } from "src/utils/dynamicContent";
+import { resolveSocialImage } from "src/compiler/frontmatterImage";
 import {
 	getPerfMetrics,
 	perfMetricsEnabled,
@@ -475,7 +476,19 @@ export class PublishFile {
 			}
 		}
 
-		return frontmatterCompiler.compile(this, metadata);
+		const socialImage = resolveSocialImage(
+			this.metadataCache,
+			metadata,
+			this.file.path,
+		);
+
+		return frontmatterCompiler.compile(
+			this,
+			metadata,
+			socialImage
+				? stripVaultPath(socialImage.path, this.settings.vaultPath)
+				: undefined,
+		);
 	}
 }
 
