@@ -37,6 +37,21 @@ function readUserQuartzConfig(quartzDir: string): string | null {
 	return readFileSync(userConfigPath, "utf-8");
 }
 
+/**
+ * Install explorer from GitHub. Quartz's default config already has explorer from npm, and
+ * `plugin add` skips a name that is configured (exit 0), so the npm entry is removed first, as
+ * Quartz's own message says to do when switching sources.
+ */
+function addExplorerFromGithub(quartzDir: string) {
+	const removeResult = runQuartzPlugin(quartzDir, "remove", [
+		"@quartz-community/explorer",
+	]);
+	expect(removeResult.exitCode).toBe(0);
+	return runQuartzPlugin(quartzDir, "add", [
+		"github:quartz-community/explorer",
+	]);
+}
+
 let quartzDir = "";
 
 beforeEach(() => {
@@ -64,20 +79,13 @@ describe("Quartz plugin operations", () => {
 	}, 120_000);
 
 	it("Add plugin from github source", async () => {
-		const addResult = runQuartzPlugin(quartzDir, "add", [
-			"github:quartz-community/explorer",
-		]);
+		const addResult = addExplorerFromGithub(quartzDir);
 		expect(addResult.exitCode).toBe(0);
 		const pluginPath = join(quartzDir, ".quartz", "plugins", "explorer");
 		expect(existsSync(pluginPath)).toBe(true);
-		const userConfig = readUserQuartzConfig(quartzDir);
-		if (userConfig) {
-			expect(userConfig).toContain("explorer");
-		} else {
-			console.info(
-				"No quartz.config.yaml found after plugin add; default config remains in use.",
-			);
-		}
+		expect(readUserQuartzConfig(quartzDir)).toContain(
+			"github:quartz-community/explorer",
+		);
 		writeNoteToQuartz(
 			quartzDir,
 			"index.md",
@@ -89,25 +97,15 @@ describe("Quartz plugin operations", () => {
 	}, 120_000);
 
 	it("Remove plugin", async () => {
-		const addResult = runQuartzPlugin(quartzDir, "add", [
-			"github:quartz-community/explorer",
-		]);
+		const addResult = addExplorerFromGithub(quartzDir);
 		expect(addResult.exitCode).toBe(0);
 		const removeResult = runQuartzPlugin(quartzDir, "remove", ["explorer"]);
 		expect(removeResult.exitCode).toBe(0);
 		const pluginPath = join(quartzDir, ".quartz", "plugins", "explorer");
 		expect(existsSync(pluginPath)).toBe(false);
-		const userConfig = readUserQuartzConfig(quartzDir);
-		if (userConfig) {
-			const stillPresent = userConfig.includes("explorer");
-			console.info(
-				`Quartz config retains explorer after remove: ${stillPresent}`,
-			);
-		} else {
-			console.info(
-				"No quartz.config.yaml found after plugin remove; default config remains in use.",
-			);
-		}
+		expect(readUserQuartzConfig(quartzDir)).not.toContain(
+			"github:quartz-community/explorer",
+		);
 		writeNoteToQuartz(
 			quartzDir,
 			"index.md",
@@ -141,9 +139,7 @@ describe("Quartz plugin operations", () => {
 	}, 120_000);
 
 	it("Build after adding and then removing a plugin", async () => {
-		const addResult = runQuartzPlugin(quartzDir, "add", [
-			"github:quartz-community/explorer",
-		]);
+		const addResult = addExplorerFromGithub(quartzDir);
 		expect(addResult.exitCode).toBe(0);
 		writeNoteToQuartz(
 			quartzDir,
