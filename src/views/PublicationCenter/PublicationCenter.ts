@@ -18,6 +18,7 @@ import type {
 	PublishStatus,
 } from "src/publisher/types";
 import { isMediaFile, isTextMediaFile } from "src/utils/mediaTypes";
+import { joinVaultPath, stripVaultPath } from "src/utils/utils";
 import { DiffModal } from "src/views/DiffView/DiffModal";
 import {
 	computeDiffStats,
@@ -788,12 +789,19 @@ export class PublicationCenter extends Modal {
 			];
 			const entries = await Promise.all(
 				files.map(async (file) => {
-					const path = file.getVaultPath();
+					// The cache is keyed by full vault path; the tree lists
+					// paths relative to the vault root folder.
+					const vaultRoot = this._plugin.settings.vaultPath;
 					const links = await this._plugin.dataStore.loadMediaLinks(
-						path,
+						file.file.path,
 						file.file.stat.mtime,
 					);
-					return { path, links };
+					return {
+						path: file.getVaultPath(),
+						links: links.map((link) =>
+							stripVaultPath(link, vaultRoot),
+						),
+					};
 				}),
 			);
 			for (const entry of entries) {
@@ -1088,7 +1096,14 @@ export class PublicationCenter extends Modal {
 					(await publisher.getRemoteFileContent(path)) ?? "";
 			} else if (category?.startsWith("media-")) {
 				if (isTextMediaFile(path)) {
-					const file = this.app.vault.getFileByPath(path);
+					// Media rows list the path relative to the vault root folder.
+					const file =
+						this.app.vault.getFileByPath(
+							joinVaultPath(
+								path,
+								this._plugin.settings.vaultPath,
+							),
+						) ?? this.app.vault.getFileByPath(path);
 					if (file) {
 						localContent = await this.app.vault.read(file);
 					}

@@ -709,17 +709,17 @@ export default class QuartzSyncer extends Plugin {
 		}
 
 		if (target === "remote") {
+			// From the same settings the CLI and the connection test use. Built
+			// by hand here, it left out "Allow large full clones", so publishing
+			// kept refusing a repository the user had allowed.
+			const gitSettings = this.getGitSettingsWithSecret();
 			const gitBackend = createGitBackend(
 				{
-					remoteUrl: this.settings.gitRemoteUrl,
-					branch: this.settings.gitBranch,
-					corsProxyUrl: this.settings.gitCorsProxyUrl || undefined,
-					auth: {
-						type: this.settings.gitAuthType,
-						username: this.settings.gitAuthUsername || undefined,
-						secret:
-							this.secretStorageService.getToken() || undefined,
-					},
+					remoteUrl: gitSettings.remoteUrl,
+					branch: gitSettings.branch,
+					corsProxyUrl: gitSettings.corsProxyUrl,
+					allowLargeFullClone: gitSettings.allowLargeFullClone,
+					auth: gitSettings.auth,
 				},
 				this.app,
 			);

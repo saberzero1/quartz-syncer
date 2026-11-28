@@ -17,7 +17,16 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 - "Preselect new and changed notes" setting (off by default): the Publication Center opens with every new and changed note selected. Notes you unselect stay unselected across status refreshes (#139)
 - Operability facade action `pub.publishAllChanges` (requires `confirm: true`), running the same code as the command against a fresh status
 
+### Changed
+- Auto-publish no longer deletes notes from the site, as the documentation already said. A note only counts as deleted because it is on the site but not publishable on this device right now, which a half-typed vault root folder, a changed publish key or notes Obsidian Sync has not delivered yet also cause, and auto-publish then removed those pages unseen. Delete from the Publication Center or with `sync force`
+
 ### Fixed
+- "Allow large full clones" now applies to publishing and the Publication Center, not only to the connection test and the CLI. With it on, publishing kept refusing a large repository on a Git server that cannot do partial clones
+- Auto-publish failures are shown. A rejected push, an expired token, notes it had to skip or a failed orphan cleanup were only logged, so auto-publish could fail on every run unnoticed. Each distinct problem is shown once, and again if it comes back after a successful publish
+- With a vault root folder set, media that notes link to is no longer listed as orphaned. "Automatically clean orphaned media" deleted it from small sites, and the Publication Center listed it as unlinked and did not select it with its notes
+- With a vault root folder set, deleting a note whose path starts with the folder's name (a stray `content/content/x.md` under root `content/`) deletes that file rather than `content/x.md`, and its diff compares against the right file
+- An unnormalised vault root folder setting (`Blog` or `/Blog/` from older versions) no longer publishes media outside its folder, nor strips a `Blog` prefix off `Blog-old/`
+- Fantasy Statblocks statblocks are published rendered again, not as their code block (#149). Since 2.0.0, Syncer looked for the plugin under the wrong ID and never saw it as enabled
 - An image in the vault named by `image` or `cover` (Obsidian Publish) or `socialImage`, as a wikilink, path or file name, is published with the note, and `socialImage` points at its published path. Before, the image was not uploaded and Quartz looked for it in `quartz/static/`. Needs `@quartz-community/og-image` with content-folder images (quartz-community/og-image#17) for the link preview to use it
 - Tables, `~~strikethrough~~`, task lists and footnotes are read as Markdown when publishing (remark-gfm), so wikilink alias pipes in table cells stay escaped. Published tables have their columns re-aligned, and a single `~` is published as `\~` so Quartz cannot read it as strikethrough
 - Wikilinks with an alias returned by a Dataview or Datacore query in a table cell, including tables in callouts, no longer split the cell (#151, #154)
