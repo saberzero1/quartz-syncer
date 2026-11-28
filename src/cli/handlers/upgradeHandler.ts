@@ -1,5 +1,6 @@
 import type QuartzSyncer from "src/main";
 import type { CliHandler } from "src/cli/types";
+import { NodeDetector } from "src/quartz/NodeDetector";
 import { requireGit, requireQuartzRunner } from "src/cli/handlers/guards";
 import { V4_MANAGEMENT_UNSUPPORTED } from "src/quartz/QuartzCompatibility";
 import {
@@ -29,6 +30,14 @@ export function createUpgradeHandler(plugin: QuartzSyncer): CliHandler {
 		const gitCheck = await requireGit(plugin);
 		if (gitCheck) {
 			return gitCheck;
+		}
+
+		const nodeCheck = await new NodeDetector().checkRequirement(
+			expandTilde(plugin.settings.quartzRepoPath),
+			{ atLeastDefault: true },
+		);
+		if (!nodeCheck.ok) {
+			return { success: false, error: nodeCheck.message };
 		}
 
 		const isDryRun = params.flags.has("dry-run");

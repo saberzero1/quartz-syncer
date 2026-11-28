@@ -4,6 +4,7 @@ import { qsDom } from "src/operability/DomContract";
 import type { IOperabilityEventSink } from "src/operability/types";
 import type { BinaryInfo } from "src/process/types";
 import { LocalFileSource } from "src/quartz/LocalFileSource";
+import { NodeDetector } from "src/quartz/NodeDetector";
 import { QuartzUpgradeService } from "src/quartz/QuartzUpgradeService";
 import {
 	CONTENT_CACHE_PATH,
@@ -62,6 +63,7 @@ export function renderOverviewTab(
 	const repoRow = createStatusRow(statusSection, "Repository");
 	const versionRow = createStatusRow(statusSection, "Quartz version");
 	const binaryRow = createStatusRow(statusSection, "Binaries");
+	const nodeRow = createStatusRow(statusSection, "Node.js");
 	const serveRow = createStatusRow(statusSection, "Preview server");
 	serveRow.row.setAttrs(qsDom("hub-serve-status"));
 
@@ -220,6 +222,24 @@ export function renderOverviewTab(
 		}
 	})();
 
+	void (async () => {
+		if (!container.isConnected) return;
+		if (!Platform.isDesktopApp) {
+			nodeRow.row.remove();
+			return;
+		}
+		const check = await new NodeDetector().checkRequirement(
+			repoValidation.ok ? resolvedRepoPath : null,
+		);
+		if (!container.isConnected) return;
+		nodeRow.valueEl.setText(
+			check.ok
+				? `${check.version} (site needs ${check.required})`
+				: (check.message ?? "Not detected"),
+		);
+		nodeRow.valueEl.toggleClass("qs-hub-repo-warning", !check.ok);
+	})();
+
 	queueMicrotask(() => {
 		if (!container.isConnected) return;
 		serveRow.valueEl.setText("Detecting...");
@@ -298,6 +318,19 @@ export function renderOverviewTab(
 			return null;
 		}
 		return resolvedRepoPath;
+	};
+
+	/** Throws the reason Node.js can't run this site's Quartz, if any. */
+	const assertNodeSupported = async (
+		options?: Parameters<NodeDetector["checkRequirement"]>[1],
+	): Promise<void> => {
+		const check = await new NodeDetector().checkRequirement(
+			resolvedRepoPath,
+			options,
+		);
+		if (!check.ok) {
+			throw new Error(check.message ?? "Node.js is not available.");
+		}
 	};
 
 	const runTerminalAction = (
@@ -394,7 +427,11 @@ export function renderOverviewTab(
 				new Notice("Quartz runner is unavailable.");
 				return;
 			}
-			launchQuartzPreview(plugin.app, plugin.quartzRunner, resolved);
+			const quartzRunner = plugin.quartzRunner;
+			void assertNodeSupported().then(
+				() => launchQuartzPreview(plugin.app, quartzRunner, resolved),
+				(error: Error) => new Notice(error.message),
+			);
 		},
 		{ primary: true },
 	);
@@ -407,6 +444,7 @@ export function renderOverviewTab(
 		runTerminalAction(
 			"Build Quartz",
 			async ({ onStdout, onStderr, signal }) => {
+				await assertNodeSupported();
 				const result = await plugin.quartzRunner?.build({
 					cwd: resolvedRepoPath,
 					signal,
@@ -453,6 +491,7 @@ export function renderOverviewTab(
 						if (!quartzRunner) {
 							throw new Error("Quartz runner is unavailable.");
 						}
+						await assertNodeSupported({ atLeastDefault: true });
 						// No signal: an upgrade must not be interrupted.
 						const run = await runCheckedUpgrade(
 							{ quartzRunner, gitRunner: plugin.gitRunner },

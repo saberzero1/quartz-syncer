@@ -2,6 +2,7 @@ import { Notice, Platform } from "obsidian";
 import type QuartzSyncer from "src/main";
 import { qsDom } from "src/operability/DomContract";
 import type { IOperabilityEventSink } from "src/operability/types";
+import { NodeDetector } from "src/quartz/NodeDetector";
 import { TerminalOutputModal } from "src/views/TerminalOutput/TerminalOutputModal";
 import {
 	expandTilde,
@@ -204,6 +205,13 @@ export function renderSetupTab(
 			"Clone Quartz repository",
 			async ({ onStdout, onStderr, signal }) => {
 				try {
+					// Before cloning: no point fetching a site this Node can't run.
+					const nodeDetector = new NodeDetector();
+					const nodeBefore = await nodeDetector.checkRequirement();
+					if (!nodeBefore.ok) {
+						throw new Error(nodeBefore.message);
+					}
+
 					const cloneResult = await plugin.gitRunner?.clone(
 						url,
 						destName,
@@ -217,6 +225,15 @@ export function renderSetupTab(
 					if (!cloneResult?.ok) {
 						throw new Error(
 							cloneResult?.error ?? "git clone failed",
+						);
+					}
+
+					// The site may declare a higher floor in engines.node.
+					const nodeForSite =
+						await nodeDetector.checkRequirement(fullDestPath);
+					if (!nodeForSite.ok) {
+						throw new Error(
+							`Cloned to ${fullDestPath}, but did not install it: ${nodeForSite.message}`,
 						);
 					}
 

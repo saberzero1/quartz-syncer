@@ -8,6 +8,7 @@ import {
 } from "src/quartz/QuartzCompatibility";
 import type { QuartzVersion } from "src/quartz/QuartzConfigTypes";
 import { QuartzVersionDetector } from "src/quartz/QuartzVersionDetector";
+import { NodeDetector } from "src/quartz/NodeDetector";
 
 const { directories } = vi.hoisted(() => ({
 	directories: new Set<string>(),
@@ -32,6 +33,11 @@ describe("upgradeHandler", () => {
 		vi.restoreAllMocks();
 		directories.clear();
 		directories.add("/tmp/quartz/content");
+		vi.spyOn(NodeDetector.prototype, "checkRequirement").mockResolvedValue({
+			ok: true,
+			version: "22.22.0",
+			required: ">=22.22",
+		});
 	});
 
 	it.each<QuartzVersion>(["v4", "unknown"])(
@@ -183,6 +189,35 @@ describe("upgradeHandler", () => {
 		const result = await createUpgradeHandler(plugin)(buildParams());
 
 		expect(result.success).toBe(false);
+		expect(upgrade).not.toHaveBeenCalled();
+	});
+
+	it("refuses to upgrade on a Node.js below the floor", async () => {
+		const check = vi
+			.spyOn(NodeDetector.prototype, "checkRequirement")
+			.mockResolvedValue({
+				ok: false,
+				version: "22.12.0",
+				required: ">=22.22",
+				message: "Quartz needs Node.js >=22.22",
+			});
+		const upgrade = vi.fn();
+		const plugin = buildPlugin({
+			settings: {
+				...buildPlugin().settings,
+				enableSystemCommands: true,
+				quartzRepoPath: "/tmp/quartz",
+			},
+			quartzRunner: { upgrade } as unknown as QuartzRunner,
+		});
+
+		expect(await createUpgradeHandler(plugin)(buildParams())).toEqual({
+			success: false,
+			error: "Quartz needs Node.js >=22.22",
+		});
+		expect(check).toHaveBeenCalledWith("/tmp/quartz", {
+			atLeastDefault: true,
+		});
 		expect(upgrade).not.toHaveBeenCalled();
 	});
 
