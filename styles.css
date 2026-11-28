@@ -1190,7 +1190,7 @@ body {
 	padding: var(--size-4-2) var(--size-4-3);
 	border: 1px solid var(--background-modifier-error);
 	border-radius: var(--radius-m);
-	background-color: rgba(var(--color-red-rgb), 0.08);
+	background-color: rgb(var(--color-red-rgb), 0.08);
 }
 
 .qs-pub-center .pub-center-nothing-publishable-title {
