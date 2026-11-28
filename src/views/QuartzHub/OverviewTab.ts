@@ -4,11 +4,23 @@ import { qsDom } from "src/operability/DomContract";
 import type { IOperabilityEventSink } from "src/operability/types";
 import type { BinaryInfo } from "src/process/types";
 import { LocalFileSource } from "src/quartz/LocalFileSource";
+import { NodeDetector } from "src/quartz/NodeDetector";
 import { QuartzUpgradeService } from "src/quartz/QuartzUpgradeService";
+import {
+	CONTENT_CACHE_PATH,
+	CONTENT_FOLDER,
+	describeUpgradeOutcome,
+	inspectQuartzSite,
+	runCheckedUpgrade,
+} from "src/quartz/QuartzUpgradeCheck";
 import { V4_MANAGEMENT_UNSUPPORTED } from "src/quartz/QuartzCompatibility";
 import { QuartzVersionDetector } from "src/quartz/QuartzVersionDetector";
 import { launchQuartzPreview } from "src/views/QuartzPreview/QuartzPreviewModal";
-import { TerminalOutputModal } from "src/views/TerminalOutput/TerminalOutputModal";
+import {
+	TerminalOutputModal,
+	type TerminalOutputExecutor,
+	type TerminalOutputModalOptions,
+} from "src/views/TerminalOutput/TerminalOutputModal";
 import {
 	expandTilde,
 	externalFileExistsSync,
@@ -20,6 +32,8 @@ import {
 type OverviewTabOptions = {
 	onNavigateToSetup?: () => void;
 	onNavigateToPlugins?: () => void;
+	/** Re-renders the tab, e.g. after an upgrade changed the site. */
+	onRefresh?: () => void;
 };
 
 type RepoValidation = {
@@ -49,6 +63,7 @@ export function renderOverviewTab(
 	const repoRow = createStatusRow(statusSection, "Repository");
 	const versionRow = createStatusRow(statusSection, "Quartz version");
 	const binaryRow = createStatusRow(statusSection, "Binaries");
+	const nodeRow = createStatusRow(statusSection, "Node.js");
 	const serveRow = createStatusRow(statusSection, "Preview server");
 	serveRow.row.setAttrs(qsDom("hub-serve-status"));
 
@@ -207,6 +222,24 @@ export function renderOverviewTab(
 		}
 	})();
 
+	void (async () => {
+		if (!container.isConnected) return;
+		if (!Platform.isDesktopApp) {
+			nodeRow.row.remove();
+			return;
+		}
+		const check = await new NodeDetector().checkRequirement(
+			repoValidation.ok ? resolvedRepoPath : null,
+		);
+		if (!container.isConnected) return;
+		nodeRow.valueEl.setText(
+			check.ok
+				? `${check.version} (site needs ${check.required})`
+				: (check.message ?? "Not detected"),
+		);
+		nodeRow.valueEl.toggleClass("qs-hub-repo-warning", !check.ok);
+	})();
+
 	queueMicrotask(() => {
 		if (!container.isConnected) return;
 		serveRow.valueEl.setText("Detecting...");
@@ -287,13 +320,23 @@ export function renderOverviewTab(
 		return resolvedRepoPath;
 	};
 
+	/** Throws the reason Node.js can't run this site's Quartz, if any. */
+	const assertNodeSupported = async (
+		options?: Parameters<NodeDetector["checkRequirement"]>[1],
+	): Promise<void> => {
+		const check = await new NodeDetector().checkRequirement(
+			resolvedRepoPath,
+			options,
+		);
+		if (!check.ok) {
+			throw new Error(check.message ?? "Node.js is not available.");
+		}
+	};
+
 	const runTerminalAction = (
 		title: string,
-		executor: (options: {
-			onStdout: (line: string) => void;
-			onStderr: (line: string) => void;
-			signal: AbortSignal;
-		}) => Promise<void>,
+		executor: TerminalOutputExecutor,
+		modalOptions?: TerminalOutputModalOptions,
 	) => {
 		if (!requireRepoPath()) return;
 		setOperating(true);
@@ -308,8 +351,71 @@ export function renderOverviewTab(
 				}
 			},
 			eventSink,
+			modalOptions,
 		).open();
 	};
+
+	const refreshOverview = () => {
+		if (container.isConnected) options?.onRefresh?.();
+	};
+
+	const runRestore = () => {
+		if (!plugin.quartzRunner) {
+			new Notice("Quartz runner is unavailable.");
+			return;
+		}
+		runTerminalAction(
+			"Restore content",
+			async ({ onStdout, onStderr }) => {
+				try {
+					const result = await plugin.quartzRunner?.restore({
+						cwd: resolvedRepoPath,
+						onStdout,
+						onStderr,
+					});
+					if (!result?.ok) {
+						throw new Error(
+							result?.error ?? "Quartz restore failed",
+						);
+					}
+					const state = await inspectQuartzSite(
+						resolvedRepoPath,
+						null,
+					);
+					if (state.contentStashed || !state.contentPresent) {
+						throw new Error(
+							`Restore did not finish: check ${CONTENT_FOLDER}/ and ${CONTENT_CACHE_PATH} in the site folder.`,
+						);
+					}
+					onStdout(`Content restored to ${CONTENT_FOLDER}/.`);
+				} finally {
+					refreshOverview();
+				}
+			},
+			// Restore deletes content/ before copying the stash back.
+			{ cancellable: false },
+		);
+	};
+
+	if (
+		repoValidation.ok &&
+		externalIsDirectorySync(joinPath(resolvedRepoPath, CONTENT_CACHE_PATH))
+	) {
+		const contentPresent = externalIsDirectorySync(
+			joinPath(resolvedRepoPath, CONTENT_FOLDER),
+		);
+		actionsSection.createDiv({
+			cls: "qs-hub-callout",
+			text: contentPresent
+				? `A previous upgrade left a copy of your content in ${CONTENT_CACHE_PATH}. Compare it with ${CONTENT_FOLDER}/ and keep the complete one; upgrades are blocked until ${CONTENT_CACHE_PATH} is gone.`
+				: `Your content is still in ${CONTENT_CACHE_PATH} after an interrupted upgrade.`,
+		});
+		if (!contentPresent) {
+			registerAction("Restore content", "restore", runRestore, {
+				primary: true,
+			});
+		}
+	}
 
 	registerAction(
 		"Preview",
@@ -321,7 +427,11 @@ export function renderOverviewTab(
 				new Notice("Quartz runner is unavailable.");
 				return;
 			}
-			launchQuartzPreview(plugin.app, plugin.quartzRunner, resolved);
+			const quartzRunner = plugin.quartzRunner;
+			void assertNodeSupported().then(
+				() => launchQuartzPreview(plugin.app, quartzRunner, resolved),
+				(error: Error) => new Notice(error.message),
+			);
 		},
 		{ primary: true },
 	);
@@ -334,6 +444,7 @@ export function renderOverviewTab(
 		runTerminalAction(
 			"Build Quartz",
 			async ({ onStdout, onStderr, signal }) => {
+				await assertNodeSupported();
 				const result = await plugin.quartzRunner?.build({
 					cwd: resolvedRepoPath,
 					signal,
@@ -347,7 +458,7 @@ export function renderOverviewTab(
 		);
 	});
 
-	registerAction("Update", "update", () => {
+	registerAction("Upgrade", "upgrade", () => {
 		if (!plugin.quartzRunner) {
 			new Notice("Quartz runner is unavailable.");
 			return;
@@ -362,30 +473,53 @@ export function renderOverviewTab(
 				const gitPath = await plugin.binaryDetector.detect("git");
 				if (!gitPath) {
 					new Notice(
-						"Git is required for Quartz updates. Install git and ensure it is on your system path.",
+						"Git is required for Quartz upgrades. Install git and ensure it is on your system path.",
 					);
 					return;
 				}
 			}
+			// Read before the run clears the cache: lets the check tell "up to
+			// date" from "should have moved but didn't".
+			const expectedVersion =
+				plugin.hubDetectionCache.upgradeStatus?.data?.upstreamVersion ??
+				null;
 			runTerminalAction(
-				"Update Quartz",
-				async ({ onStdout, onStderr, signal }) => {
+				"Upgrade Quartz",
+				async ({ onStdout, onStderr, addAction }) => {
 					try {
-						const result = await plugin.quartzRunner?.update({
-							cwd: resolvedRepoPath,
-							signal,
-							onStdout,
-							onStderr,
-						});
-						if (!result?.ok) {
-							throw new Error(
-								result?.error ?? "Quartz update failed",
-							);
+						const quartzRunner = plugin.quartzRunner;
+						if (!quartzRunner) {
+							throw new Error("Quartz runner is unavailable.");
 						}
+						await assertNodeSupported({ atLeastDefault: true });
+						// No signal: an upgrade must not be interrupted.
+						const run = await runCheckedUpgrade(
+							{ quartzRunner, gitRunner: plugin.gitRunner },
+							{
+								cwd: resolvedRepoPath,
+								expectedVersion,
+								onStdout,
+								onStderr,
+							},
+						);
+						if (run.kind === "blocked") {
+							throw new Error(run.blockers.join("\n"));
+						}
+						const summary = describeUpgradeOutcome(run.outcome);
+						if (run.outcome.status === "failed") {
+							if (run.outcome.canRestore) {
+								addAction("Restore content", runRestore);
+							}
+							throw new Error(summary);
+						}
+						onStdout(summary);
 					} finally {
 						plugin.hubDetectionCache.clear();
+						refreshOverview();
 					}
 				},
+				// Interrupting an upgrade can strand content/ in the cache.
+				{ cancellable: false },
 			);
 		})();
 	});

@@ -19,7 +19,7 @@ Obsidian Community Plugin. Publishes Obsidian notes to [Quartz](https://quartz.j
 
 **Core (desktop + mobile):** Publish, sync, delete, status, diff, cache, mark, background compilation. Uses `BundledGitBackend` (isomorphic-git fork) for all Git I/O — no shell commands.
 
-**Management (desktop only):** Quartz config, plugins, upgrades, templates, auto-publish, local preview. Uses `ProcessRunner` → `QuartzRunner` for `npx quartz` commands. Requires local Quartz checkout + Node.js ≥22.
+**Management (desktop only):** Quartz config, plugins, upgrades, templates, auto-publish, local preview. Uses `ProcessRunner` → `QuartzRunner` for `npx quartz` commands. Requires local Quartz checkout + Node.js ≥22.22 (Quartz 5.3's floor; a site's own `package.json` `engines.node` takes precedence).
 
 ### Key modules
 
@@ -30,9 +30,9 @@ Obsidian Community Plugin. Publishes Obsidian notes to [Quartz](https://quartz.j
 - `MediaLinkResolver` — tracks which media files are linked by published notes.
 - `SyncerPageCompiler` — compilation pipeline: frontmatter → markdown → integration adapters.
 - `BackgroundEngine` — watches vault changes, queues compilation, auto-publish timer.
-- `ProcessRunner` — desktop-only system command execution with circuit breaker. Timeout sentinel: `-1` = no timeout.
+- `ProcessRunner` — desktop-only system command execution with circuit breaker. Timeout sentinel: `-1` = no timeout. Every `run()` terminates the previous pending process, except while one marked `exclusive` (Quartz upgrade/restore) runs: then other calls are refused, not run, and `shutdown()` leaves it running.
 - `QuartzRunner` — wraps `npx quartz` subcommands. `serve()` bypasses `ProcessRunner` singleton to avoid pending process kills.
-- `NodeDetector` — checks Node.js ≥22 availability (Quartz v5's CLI floor).
+- `NodeDetector` — checks the installed Node.js against the site's `engines.node` (fallback `>=22.22`, Quartz 5.3's floor; major.minor matters, 22.12 is too old). `checkRequirement()` runs before Hub preview/build/upgrade, CLI build/upgrade and clone/setup.
 
 ### Quartz Hub
 
@@ -88,6 +88,8 @@ Tests that build `CliParams` by hand bypass normalization entirely, so they cann
 Quartz v5 uses `quartz.config.default.yaml` as the base configuration. `quartz.config.yaml` is optional — it contains user overrides only. If absent, Quartz falls back to the default. Do not assume `quartz.config.yaml` exists in a fresh Quartz repo.
 
 The Quartz CLI is accessed via `npx quartz <command>`. Available commands: `create`, `upgrade`/`update`, `restore`, `sync`, `build`, `tui`, `plugin [subcommand]`.
+
+Run `upgrade`, never `update`, for a core upgrade: in Quartz 5.0 `update` only updates plugins (5.1+ alias it to `upgrade`). `quartz upgrade` moves `content/` to `.quartz-cache/content-cache` while it pulls and exits 0 when the pull fails or conflicts, so it must run without a timeout or Cancel, and its outcome is judged by `QuartzUpgradeCheck` (version, unmerged files/`MERGE_HEAD`, leftover stash), not the exit code. `npx quartz restore` moves a stash back.
 
 GitHub's template API (`POST /repos/{template}/generate`) is asynchronous — the response returns before template content is populated. Poll for completion before committing additional files.
 

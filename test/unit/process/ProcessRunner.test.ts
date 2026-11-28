@@ -243,6 +243,65 @@ describe("ProcessRunner", () => {
 		expect((await promise).killed).toBe(true);
 	});
 
+	it("refuses other commands while an exclusive one runs, without killing it", async () => {
+		let finishUpgrade: ExecFileCallback = () => {};
+		const upgradeHandle = { kill: vi.fn() };
+		execFileMock.mockImplementationOnce((_, __, ___, callback) => {
+			finishUpgrade = callback;
+			return upgradeHandle;
+		});
+		const upgrade = runner.run({
+			binary: "npx",
+			args: ["quartz", "upgrade"],
+			cwd: ".",
+			timeout: -1,
+			exclusive: "Quartz upgrade",
+		});
+		expect(runner.busyWith).toBe("Quartz upgrade");
+
+		const detection = await runner.run({
+			binary: "git",
+			args: ["--version"],
+			cwd: ".",
+		});
+		const started = runner.start({
+			binary: "npx",
+			args: ["quartz", "build"],
+			cwd: ".",
+		});
+
+		expect(detection).toMatchObject({
+			exitCode: 1,
+			error: "Busy",
+			stderr: "Quartz upgrade is running. Try again when it has finished.",
+		});
+		expect(started.process).toBeNull();
+		expect((await started.result).error).toBe("Busy");
+		expect(upgradeHandle.kill).not.toHaveBeenCalled();
+		expect(execFileMock).toHaveBeenCalledTimes(1);
+
+		ProcessRunner.shutdown();
+		expect(upgradeHandle.kill).not.toHaveBeenCalled();
+
+		finishUpgrade(null, "Done!", "");
+		expect((await upgrade).exitCode).toBe(0);
+		expect(runner.busyWith).toBeNull();
+
+		execFileMock.mockImplementationOnce((_, __, ___, callback) => {
+			callback(null, "git version 2.44.0", "");
+			return { kill: vi.fn() };
+		});
+		expect(
+			(
+				await runner.run({
+					binary: "git",
+					args: ["--version"],
+					cwd: ".",
+				})
+			).exitCode,
+		).toBe(0);
+	});
+
 	it("disables after repeated errors", async () => {
 		execFileMock.mockImplementation((_, __, ___, callback) => {
 			callback({ code: "ENOENT", message: "nope" }, "", "");

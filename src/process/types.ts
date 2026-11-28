@@ -17,6 +17,12 @@ export interface ProcessConfig {
 	signal?: AbortSignal;
 	onStdout?: (line: string) => void;
 	onStderr?: (line: string) => void;
+	/**
+	 * Names a command that must not be interrupted (e.g. "Quartz upgrade").
+	 * While it runs, other run()/start() calls are refused instead of
+	 * terminating it, and shutdown() leaves it running.
+	 */
+	exclusive?: string;
 }
 
 export interface BinaryInfo {
