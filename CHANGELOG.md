@@ -56,7 +56,6 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 - A Quartz upgrade started from Quartz Hub can no longer be cancelled half-way: the output window has no Cancel button, and closing it leaves the upgrade running and reports the outcome in a notice
 - Quartz upgrade, build, restore and `plugin install --latest` run without a time limit; upgrade and build were killed after 30 seconds, and an upgrade killed while it pulls leaves the site's `content` folder in `.quartz-cache/content-cache`
 - Quartz Hub's "Update" button (now "Upgrade") and the `upgrade` CLI command run `npx quartz upgrade`; they ran `npx quartz update`, which on Quartz 5.0 only updates plugins
-- Notes whose emphasis is nested in emphasis that can't be written with `_` (such as one opening on a line break) keep their formatting when published (remark-obsidian 2.2.6)
 - Compiling long notes with many tables or lists uses far less memory (remark-obsidian 2.2.6)
 - Publishing to Quartz v4 repositories is now explicitly supported; v5-only site management is refused with a clear message instead of failing confusingly
 - Vault changes to several notes within one debounce window no longer drop all but the last note from background compilation
