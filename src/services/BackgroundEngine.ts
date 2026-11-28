@@ -580,13 +580,17 @@ export class BackgroundEngine {
 					: candidates.filter(
 							(file) => !dynamic.has(file.getVaultPath()),
 						);
-			const deleted = status.deleted;
-
+			// Auto-publish is additive: it never deletes notes. "Deleted" only
+			// means "on the site but not publishable here right now", which a
+			// half-typed vault root folder, a changed publish key or notes that
+			// Obsidian Sync has not delivered yet all produce. Removing notes is
+			// left to the Publication Center and `sync force`, where the user
+			// sees the list first.
 			// Deliberately not an early return. Orphaned media is usually
 			// created *by* the previous publish, so gating cleanup on there
 			// being new work leaves those orphans until some unrelated change
 			// happens — and never, on a vault that has gone quiet.
-			const hasPublishWork = pending.length > 0 || deleted.length > 0;
+			const hasPublishWork = pending.length > 0;
 
 			let published = 0;
 
@@ -603,12 +607,6 @@ export class BackgroundEngine {
 					);
 				}
 			}
-			if (deleted.length > 0) {
-				await publisher.deleteBatch(
-					deleted,
-					"Auto-deleted via Quartz Syncer",
-				);
-			}
 
 			if (this.plugin.settings.autoCleanOrphanedMedia) {
 				const cleanResult = await publisher.cleanOrphanedMedia(
@@ -623,9 +621,7 @@ export class BackgroundEngine {
 			}
 
 			if (hasPublishWork) {
-				console.debug(
-					`Auto-publish: ${published} published, ${deleted.length} deleted`,
-				);
+				console.debug(`Auto-publish: ${published} published`);
 			}
 		} catch (e) {
 			console.debug("Auto-publish failed:", e);

@@ -245,7 +245,7 @@ describe("BackgroundEngine", () => {
 		vi.useRealTimers();
 	});
 
-	it("auto-publish publishes and deletes in one run", async () => {
+	it("auto-publish publishes pending notes and never deletes", async () => {
 		vi.useFakeTimers();
 		const app = createApp();
 		const publisher = createPublisherStub({
@@ -267,10 +267,7 @@ describe("BackgroundEngine", () => {
 			["notes/a.md", "notes/b.md"],
 			"Auto-published via Quartz Syncer",
 		);
-		expect(publisher.deleteBatch).toHaveBeenCalledWith(
-			["notes/c.md"],
-			"Auto-deleted via Quartz Syncer",
-		);
+		expect(publisher.deleteBatch).not.toHaveBeenCalled();
 		vi.useRealTimers();
 	});
 

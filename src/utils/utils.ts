@@ -161,6 +161,24 @@ export function stripVaultPath(path: string, vaultPath: string): string {
 }
 
 /**
+ * The inverse of {@link stripVaultPath} for a path inside the vault root
+ * folder: turns a site-relative path (as the publish status lists it) back
+ * into the vault path of the file it came from.
+ *
+ * @param path - A path relative to the vault root folder.
+ * @param vaultPath - The configured subfolder, in any accepted spelling.
+ * @returns The vault-relative path.
+ */
+export function joinVaultPath(path: string, vaultPath: string): string {
+	const scope = vaultScope(vaultPath);
+	const target = path.replace(/^\/+/, "");
+
+	if (scope === "") return target;
+
+	return target === "" ? scope : `${scope}/${target}`;
+}
+
+/**
  * Converts user input for the vault root folder into its stored form.
  *
  * @param input - Raw text entered by the user.
