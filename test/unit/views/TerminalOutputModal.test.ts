@@ -84,4 +84,26 @@ describe("TerminalOutputModal", () => {
 			),
 		);
 	});
+
+	it("lets the command offer a follow-up action", async () => {
+		const modal = new TerminalOutputModal(
+			new App(),
+			"Upgrade Quartz",
+			async ({ addAction }) => {
+				addAction("Restore content", () => {});
+				throw new Error("Quartz upgrade failed.");
+			},
+			undefined,
+			{ cancellable: false },
+		);
+		modal.onOpen();
+
+		await vi.waitFor(() =>
+			expect(buttonLabels(modal)).toEqual([
+				"Copy",
+				"Close",
+				"Restore content",
+			]),
+		);
+	});
 });

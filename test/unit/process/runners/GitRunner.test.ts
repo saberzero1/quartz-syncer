@@ -63,4 +63,68 @@ describe("GitRunner", () => {
 			cwd: "/repo",
 		});
 	});
+
+	it("unmergedFiles lists files git reports as unmerged", async () => {
+		const run = vi.fn().mockResolvedValue({
+			...successResult,
+			stdout: "quartz/build.ts\npackage.json\n",
+		});
+		const runner = new GitRunner(
+			{ run } as unknown as ProcessRunner,
+			"/repo",
+		);
+
+		const result = await runner.unmergedFiles();
+
+		expect(run).toHaveBeenCalledWith({
+			binary: "git",
+			args: ["diff", "--name-only", "--diff-filter=U"],
+			cwd: "/repo",
+		});
+		expect(result.ok && result.data.files).toEqual([
+			"quartz/build.ts",
+			"package.json",
+		]);
+	});
+
+	it.each([
+		[0, "", true],
+		[1, "", false],
+	])(
+		"mergeInProgress maps rev-parse exit %i to %s",
+		async (exitCode, stderr, inProgress) => {
+			const run = vi.fn().mockResolvedValue({
+				...successResult,
+				exitCode,
+				stderr,
+			});
+			const runner = new GitRunner(
+				{ run } as unknown as ProcessRunner,
+				"/repo",
+			);
+
+			const result = await runner.mergeInProgress();
+
+			expect(run).toHaveBeenCalledWith({
+				binary: "git",
+				args: ["rev-parse", "-q", "--verify", "MERGE_HEAD"],
+				cwd: "/repo",
+			});
+			expect(result.ok && result.data.inProgress).toBe(inProgress);
+		},
+	);
+
+	it("mergeInProgress fails outside a repository", async () => {
+		const run = vi.fn().mockResolvedValue({
+			...successResult,
+			exitCode: 128,
+			stderr: "fatal: not a git repository",
+		});
+		const runner = new GitRunner(
+			{ run } as unknown as ProcessRunner,
+			"/repo",
+		);
+
+		expect((await runner.mergeInProgress()).ok).toBe(false);
+	});
 });

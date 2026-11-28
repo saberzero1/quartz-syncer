@@ -2,6 +2,11 @@ import type QuartzSyncer from "src/main";
 import type { CliHandler } from "src/cli/types";
 import { requireGit, requireQuartzRunner } from "src/cli/handlers/guards";
 import { V4_MANAGEMENT_UNSUPPORTED } from "src/quartz/QuartzCompatibility";
+import {
+	describeUpgradeOutcome,
+	runCheckedUpgrade,
+} from "src/quartz/QuartzUpgradeCheck";
+import { expandTilde } from "src/utils/external-fs";
 
 export function createUpgradeHandler(plugin: QuartzSyncer): CliHandler {
 	return async (params) => {
@@ -39,17 +44,37 @@ export function createUpgradeHandler(plugin: QuartzSyncer): CliHandler {
 			};
 		}
 
-		const result = await quartzRunner.upgrade({
-			cwd: plugin.settings.quartzRepoPath,
-		});
+		const run = await runCheckedUpgrade(
+			{ quartzRunner, gitRunner: plugin.gitRunner },
+			{ cwd: expandTilde(plugin.settings.quartzRepoPath) },
+		);
 
-		if (!result.ok) {
-			return { success: false, error: result.error };
+		if (run.kind === "blocked") {
+			return { success: false, error: run.blockers.join("\n") };
+		}
+
+		const { outcome } = run;
+		if (outcome.status === "failed") {
+			const nextSteps = outcome.canRestore
+				? [
+						...outcome.nextSteps,
+						"From the CLI: obsidian quartz-syncer:quartz-restore force",
+					]
+				: outcome.nextSteps;
+			return {
+				success: false,
+				error: describeUpgradeOutcome({ ...outcome, nextSteps }),
+			};
 		}
 
 		return {
 			success: true,
-			data: { message: "Quartz upgraded successfully." },
+			data: {
+				message: describeUpgradeOutcome(outcome),
+				status: outcome.status,
+				fromVersion: outcome.fromVersion,
+				toVersion: outcome.toVersion,
+			},
 		};
 	};
 }

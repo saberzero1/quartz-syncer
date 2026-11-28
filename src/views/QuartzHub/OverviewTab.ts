@@ -5,6 +5,13 @@ import type { IOperabilityEventSink } from "src/operability/types";
 import type { BinaryInfo } from "src/process/types";
 import { LocalFileSource } from "src/quartz/LocalFileSource";
 import { QuartzUpgradeService } from "src/quartz/QuartzUpgradeService";
+import {
+	CONTENT_CACHE_PATH,
+	CONTENT_FOLDER,
+	describeUpgradeOutcome,
+	inspectQuartzSite,
+	runCheckedUpgrade,
+} from "src/quartz/QuartzUpgradeCheck";
 import { V4_MANAGEMENT_UNSUPPORTED } from "src/quartz/QuartzCompatibility";
 import { QuartzVersionDetector } from "src/quartz/QuartzVersionDetector";
 import { launchQuartzPreview } from "src/views/QuartzPreview/QuartzPreviewModal";
@@ -24,6 +31,8 @@ import {
 type OverviewTabOptions = {
 	onNavigateToSetup?: () => void;
 	onNavigateToPlugins?: () => void;
+	/** Re-renders the tab, e.g. after an upgrade changed the site. */
+	onRefresh?: () => void;
 };
 
 type RepoValidation = {
@@ -313,6 +322,68 @@ export function renderOverviewTab(
 		).open();
 	};
 
+	const refreshOverview = () => {
+		if (container.isConnected) options?.onRefresh?.();
+	};
+
+	const runRestore = () => {
+		if (!plugin.quartzRunner) {
+			new Notice("Quartz runner is unavailable.");
+			return;
+		}
+		runTerminalAction(
+			"Restore content",
+			async ({ onStdout, onStderr }) => {
+				try {
+					const result = await plugin.quartzRunner?.restore({
+						cwd: resolvedRepoPath,
+						onStdout,
+						onStderr,
+					});
+					if (!result?.ok) {
+						throw new Error(
+							result?.error ?? "Quartz restore failed",
+						);
+					}
+					const state = await inspectQuartzSite(
+						resolvedRepoPath,
+						null,
+					);
+					if (state.contentStashed || !state.contentPresent) {
+						throw new Error(
+							`Restore did not finish: check ${CONTENT_FOLDER}/ and ${CONTENT_CACHE_PATH} in the site folder.`,
+						);
+					}
+					onStdout(`Content restored to ${CONTENT_FOLDER}/.`);
+				} finally {
+					refreshOverview();
+				}
+			},
+			// Restore deletes content/ before copying the stash back.
+			{ cancellable: false },
+		);
+	};
+
+	if (
+		repoValidation.ok &&
+		externalIsDirectorySync(joinPath(resolvedRepoPath, CONTENT_CACHE_PATH))
+	) {
+		const contentPresent = externalIsDirectorySync(
+			joinPath(resolvedRepoPath, CONTENT_FOLDER),
+		);
+		actionsSection.createDiv({
+			cls: "qs-hub-callout",
+			text: contentPresent
+				? `A previous upgrade left a copy of your content in ${CONTENT_CACHE_PATH}. Compare it with ${CONTENT_FOLDER}/ and keep the complete one; upgrades are blocked until ${CONTENT_CACHE_PATH} is gone.`
+				: `Your content is still in ${CONTENT_CACHE_PATH} after an interrupted upgrade.`,
+		});
+		if (!contentPresent) {
+			registerAction("Restore content", "restore", runRestore, {
+				primary: true,
+			});
+		}
+	}
+
 	registerAction(
 		"Preview",
 		"preview",
@@ -369,23 +440,43 @@ export function renderOverviewTab(
 					return;
 				}
 			}
+			// Read before the run clears the cache: lets the check tell "up to
+			// date" from "should have moved but didn't".
+			const expectedVersion =
+				plugin.hubDetectionCache.upgradeStatus?.data?.upstreamVersion ??
+				null;
 			runTerminalAction(
 				"Upgrade Quartz",
-				async ({ onStdout, onStderr, signal }) => {
+				async ({ onStdout, onStderr, addAction }) => {
 					try {
-						const result = await plugin.quartzRunner?.upgrade({
-							cwd: resolvedRepoPath,
-							signal,
-							onStdout,
-							onStderr,
-						});
-						if (!result?.ok) {
-							throw new Error(
-								result?.error ?? "Quartz upgrade failed",
-							);
+						const quartzRunner = plugin.quartzRunner;
+						if (!quartzRunner) {
+							throw new Error("Quartz runner is unavailable.");
 						}
+						// No signal: an upgrade must not be interrupted.
+						const run = await runCheckedUpgrade(
+							{ quartzRunner, gitRunner: plugin.gitRunner },
+							{
+								cwd: resolvedRepoPath,
+								expectedVersion,
+								onStdout,
+								onStderr,
+							},
+						);
+						if (run.kind === "blocked") {
+							throw new Error(run.blockers.join("\n"));
+						}
+						const summary = describeUpgradeOutcome(run.outcome);
+						if (run.outcome.status === "failed") {
+							if (run.outcome.canRestore) {
+								addAction("Restore content", runRestore);
+							}
+							throw new Error(summary);
+						}
+						onStdout(summary);
 					} finally {
 						plugin.hubDetectionCache.clear();
+						refreshOverview();
 					}
 				},
 				// Interrupting an upgrade can strand content/ in the cache.

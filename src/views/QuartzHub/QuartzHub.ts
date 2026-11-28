@@ -230,6 +230,7 @@ export class QuartzHub extends Modal {
 		renderOverviewTab(this.overviewEl, this.plugin, this.eventSink, {
 			onNavigateToSetup: () => this.switchTab("setup"),
 			onNavigateToPlugins: () => this.switchTab("plugins"),
+			onRefresh: () => this.renderOverview(),
 		});
 	}
 

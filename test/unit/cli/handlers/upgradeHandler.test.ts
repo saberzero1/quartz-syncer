@@ -7,10 +7,31 @@ import {
 	V4_MANAGEMENT_UNSUPPORTED,
 } from "src/quartz/QuartzCompatibility";
 import type { QuartzVersion } from "src/quartz/QuartzConfigTypes";
+import { QuartzVersionDetector } from "src/quartz/QuartzVersionDetector";
+
+const { directories } = vi.hoisted(() => ({
+	directories: new Set<string>(),
+}));
+
+vi.mock("src/utils/external-fs", () => ({
+	expandTilde: (path: string) => path,
+	joinPath: (...parts: string[]) => parts.join("/"),
+	externalIsDirectorySync: (path: string) => directories.has(path),
+}));
+
+const exitedZero = {
+	exitCode: 0,
+	killed: false,
+	stdout: "",
+	stderr: "",
+};
 
 describe("upgradeHandler", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		vi.restoreAllMocks();
+		directories.clear();
+		directories.add("/tmp/quartz/content");
 	});
 
 	it.each<QuartzVersion>(["v4", "unknown"])(
@@ -44,9 +65,18 @@ describe("upgradeHandler", () => {
 		},
 	);
 
-	it("runs the local quartz upgrade when system commands are enabled", async () => {
+	it("runs the local quartz upgrade and reports the version change", async () => {
+		const versions = ["5.2.0", "5.3.1"];
+		vi.spyOn(
+			QuartzVersionDetector,
+			"getQuartzPackageVersion",
+		).mockImplementation(async () => versions.shift() ?? null);
 		const quartzRunner = {
-			upgrade: vi.fn(async () => ({ ok: true })),
+			upgrade: vi.fn(async () => ({
+				ok: true,
+				data: {},
+				processResult: exitedZero,
+			})),
 		} as unknown as QuartzRunner;
 		const plugin = buildPlugin({
 			settings: {
@@ -64,13 +94,26 @@ describe("upgradeHandler", () => {
 		});
 		expect(result).toEqual({
 			success: true,
-			data: { message: "Quartz upgraded successfully." },
+			data: {
+				message: "Quartz upgraded from 5.2.0 to 5.3.1.",
+				status: "upgraded",
+				fromVersion: "5.2.0",
+				toVersion: "5.3.1",
+			},
 		});
 	});
 
 	it("returns an error when the quartz upgrade fails", async () => {
+		vi.spyOn(
+			QuartzVersionDetector,
+			"getQuartzPackageVersion",
+		).mockResolvedValue("5.2.0");
 		const quartzRunner = {
-			upgrade: vi.fn(async () => ({ ok: false, error: "Update failed" })),
+			upgrade: vi.fn(async () => ({
+				ok: false,
+				error: "Upgrade failed",
+				processResult: { ...exitedZero, exitCode: 1 },
+			})),
 		} as unknown as QuartzRunner;
 		const plugin = buildPlugin({
 			settings: {
@@ -85,8 +128,62 @@ describe("upgradeHandler", () => {
 		const result = await handler(buildParams());
 		expect(result).toEqual({
 			success: false,
-			error: "Update failed",
+			error: "Quartz upgrade failed.\nThe upgrade exited with code 1.",
 		});
+	});
+
+	it("fails an exit-0 upgrade that left the content stashed and points at restore", async () => {
+		vi.spyOn(
+			QuartzVersionDetector,
+			"getQuartzPackageVersion",
+		).mockResolvedValue("5.2.0");
+		const quartzRunner = {
+			upgrade: vi.fn(async () => {
+				directories.delete("/tmp/quartz/content");
+				directories.add("/tmp/quartz/.quartz-cache/content-cache");
+				return { ok: true, data: {}, processResult: exitedZero };
+			}),
+		} as unknown as QuartzRunner;
+		const plugin = buildPlugin({
+			settings: {
+				...buildPlugin().settings,
+				enableSystemCommands: true,
+				quartzRepoPath: "/tmp/quartz",
+			},
+			quartzRunner,
+		});
+
+		const result = await createUpgradeHandler(plugin)(buildParams());
+
+		expect(result.success).toBe(false);
+		expect(result.error).toContain(
+			"Your content folder is still in .quartz-cache/content-cache.",
+		);
+		expect(result.error).toContain(
+			"obsidian quartz-syncer:quartz-restore force",
+		);
+	});
+
+	it("does not upgrade while a previous upgrade's content stash exists", async () => {
+		directories.add("/tmp/quartz/.quartz-cache/content-cache");
+		vi.spyOn(
+			QuartzVersionDetector,
+			"getQuartzPackageVersion",
+		).mockResolvedValue("5.2.0");
+		const upgrade = vi.fn();
+		const plugin = buildPlugin({
+			settings: {
+				...buildPlugin().settings,
+				enableSystemCommands: true,
+				quartzRepoPath: "/tmp/quartz",
+			},
+			quartzRunner: { upgrade } as unknown as QuartzRunner,
+		});
+
+		const result = await createUpgradeHandler(plugin)(buildParams());
+
+		expect(result.success).toBe(false);
+		expect(upgrade).not.toHaveBeenCalled();
 	});
 
 	it("returns an error when local Quartz repo path is not configured", async () => {
