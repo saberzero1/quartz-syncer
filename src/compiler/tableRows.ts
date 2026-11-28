@@ -16,15 +16,43 @@ function escapeWikilinkPipes(line: string): string {
 	);
 }
 
+/** A code fence, optionally inside blockquotes or callouts or indented in a list. */
+const FENCE_REGEX = /^[ \t]*(?:>[ \t]?)*[ \t]*(`{3,}|~{3,})/;
+
 /**
- * Escapes the pipes inside wikilinks on every table row of `text`.
+ * Escapes the pipes inside wikilinks on every table row of `text`, outside
+ * fenced code blocks: a fence holding `| [[a|b]] |` is code, written as is.
  */
 export function escapeTableWikilinks(text: string): string {
+	let fence: string | null = null;
+
 	return text
 		.split("\n")
-		.map((line) =>
-			TABLE_ROW_REGEX.test(line) ? escapeWikilinkPipes(line) : line,
-		)
+		.map((line) => {
+			const marker = FENCE_REGEX.exec(line)?.[1];
+
+			if (fence !== null) {
+				if (
+					marker &&
+					marker[0] === fence[0] &&
+					marker.length >= fence.length
+				) {
+					fence = null;
+				}
+
+				return line;
+			}
+
+			if (marker) {
+				fence = marker;
+
+				return line;
+			}
+
+			return TABLE_ROW_REGEX.test(line)
+				? escapeWikilinkPipes(line)
+				: line;
+		})
 		.join("\n");
 }
 

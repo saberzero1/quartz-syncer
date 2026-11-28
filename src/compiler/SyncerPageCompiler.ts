@@ -1,28 +1,9 @@
 import { App, MetadataCache, TFile, Vault, getLinkpath } from "obsidian";
 import QuartzSyncerSettings from "src/models/settings";
-import { escapeRegExp, stripVaultPath, vaultScope } from "src/utils/utils";
 import { ASSET_EXTENSIONS } from "src/utils/mediaTypes";
-import {
-	FRONTMATTER_REGEX,
-	DATAVIEW_LINK_TARGET_BLANK_REGEX,
-} from "src/utils/regexes";
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import remarkStringify from "remark-stringify";
-import remarkFrontmatter from "remark-frontmatter";
-import remarkGfm from "remark-gfm";
-import remarkObsidian, {
-	collectEmbedPaths,
-} from "@quartz-community/remark-obsidian";
-import type { Root, Link, Image } from "mdast";
-
-/**
- * remark-obsidian 2.x keeps `%%` comments in the tree by default (`keepComments`), and the
- * formatter writes them back. Published notes must never contain them, and embeds that only a
- * comment mentions must not be uploaded, so comments are deleted while parsing, as in 1.x.
- */
-const REMARK_OBSIDIAN_OPTIONS = { keepComments: false } as const;
-import { visit } from "unist-util-visit";
+import { FRONTMATTER_REGEX } from "src/utils/regexes";
+import { compileReferences } from "src/compiler/noteReferences";
+import { parseNote } from "src/compiler/textEdits";
 import { PublishFile } from "src/publishFile/PublishFile";
 import { resolveSocialImage } from "src/compiler/frontmatterImage";
 import { PluginCompiler } from "src/compiler/PluginCompiler";
@@ -182,8 +163,6 @@ export class SyncerPageCompiler {
 		const COMPILE_STEPS: TCompilerStep[] = [
 			this.convertFrontMatter,
 			convertIntegrations,
-			this.linkTargeting,
-			this.astTransform,
 		];
 
 		const compiledText = await this.runCompilerSteps(
@@ -202,109 +181,13 @@ export class SyncerPageCompiler {
 		};
 	}
 
-	private stripVaultPathFromLinks(text: string): string {
-		const scope = vaultScope(this.settings.vaultPath);
-
-		if (scope === "") {
-			return text;
-		}
-
-		const prefix = escapeRegExp(`${scope}/`);
-
-		const wikilinkRegex = new RegExp(
-			"\\[\\[" + prefix + "(.*?)\\]\\]",
-			"g",
-		);
-
-		const markdownLinkRegex = new RegExp(
-			"\\[(.*?)\\]\\(" + prefix + "(.*?)\\)",
-			"g",
-		);
-
-		try {
-			text = text.replace(wikilinkRegex, "[[$1]]");
-			text = text.replace(markdownLinkRegex, "[$1]($2)");
-		} catch (e) {
-			console.debug(
-				`Error while stripping vault path from text: ${String(e)}`,
-			);
-		}
-
-		return text;
-	}
-
 	/**
-	 * AST-based transform step.
-	 * Parses text with remark-obsidian, strips comments (built-in tree transform),
-	 * and strips vault path prefix from link/image URLs.
+	 * The reference pass alone, as a compiler step: comments removed, media
+	 * embeds pointed at their published files, vault root folder prefixes
+	 * dropped, lone tildes escaped. See {@link compileReferences}.
 	 */
-	private parseForEmbedScan(text: string): Root {
-		// Same plugins as astTransform, so both read a note identically.
-		return unified()
-			.use(remarkParse)
-			.use(remarkFrontmatter, ["yaml"])
-			.use(remarkGfm)
-			.use(remarkObsidian, REMARK_OBSIDIAN_OPTIONS)
-			.parse(text);
-	}
-
-	astTransform: TCompilerStep = (file) => async (text) => {
-		const vaultPath = this.settings.vaultPath;
-		const hasVaultPath = vaultScope(vaultPath) !== "";
-
-		// remark-obsidian's `legacy` preset parses GFM (tables, `~~strikethrough~~`, task lists,
-		// footnotes) itself, but remark-stringify writes those nodes back only with the GFM
-		// handlers remark-gfm registers; without it a note with a table fails with "Cannot
-		// handle unknown node `table`". It goes before remark-obsidian, as that package
-		// documents, so remark-obsidian's own handlers win where both define one.
-		const processor = unified()
-			.use(remarkParse)
-			.use(remarkFrontmatter, ["yaml"])
-			.use(remarkGfm)
-			.use(remarkObsidian, REMARK_OBSIDIAN_OPTIONS)
-			.use(remarkStringify, {
-				bullet: "-",
-				emphasis: "_",
-				rule: "-",
-			});
-
-		try {
-			const startedAt = perfMetricsEnabled ? performance.now() : 0;
-			const tree = processor.parse(text);
-			const transformed = await processor.run(tree);
-
-			if (hasVaultPath) {
-				visit(transformed, "link", (node: Link) => {
-					node.url = stripVaultPath(node.url, vaultPath);
-				});
-
-				visit(transformed, "image", (node: Image) => {
-					node.url = stripVaultPath(node.url, vaultPath);
-				});
-			}
-
-			let result = processor.stringify(transformed as Root);
-
-			result = result.replace(
-				/^((?:> ?)+)\\\[(![\w-]+(?:\|[^\]\r\n]*)?)]/gm,
-				"$1[$2]",
-			);
-
-			result = result.replace(/\\\[(\^[\w-]+)\]/g, "[$1]");
-			if (perfMetricsEnabled) {
-				getPerfMetrics()?.addDuration("remarkMs", startedAt);
-			}
-
-			return result;
-		} catch (error) {
-			const message =
-				error instanceof Error ? error.message : String(error);
-
-			throw new Error(
-				`Markdown transform failed for "${file.getVaultPath()}": ${message}`,
-			);
-		}
-	};
+	astTransform: TCompilerStep = (file) => async (text) =>
+		(await this.convertFileLinks(file)(text))[0];
 
 	/**
 	 * Converts the front matter of the file to a string.
@@ -336,16 +219,6 @@ export class SyncerPageCompiler {
 		text = await pluginCompiler.compile(file)(text);
 
 		return text;
-	};
-
-	/**
-	 * Removes the target="_blank" attribute from Dataview links in the text.
-	 * It uses a regular expression to find and remove the target attribute.
-	 *
-	 * @returns A function that takes the text to compile and returns the compiled text.
-	 */
-	linkTargeting: TCompilerStep = () => (text) => {
-		return text.replace(DATAVIEW_LINK_TARGET_BLANK_REGEX, "");
 	};
 
 	private static readonly ASSET_EXTENSIONS = ASSET_EXTENSIONS;
@@ -505,7 +378,6 @@ export class SyncerPageCompiler {
 		async (text: string): Promise<[string, Array<DeferredAsset>]> => {
 			const filePath = file.getPath();
 			const assets: Array<DeferredAsset> = [];
-
 			const cache = this.metadataCache.getCache(filePath);
 
 			// The image a `socialImage`, `image` or `cover` property names; the
@@ -523,211 +395,36 @@ export class SyncerPageCompiler {
 				});
 			}
 
-			if (!cache?.embeds && !cache?.links) {
-				return [this.stripVaultPathFromLinks(text), assets];
-			}
-
-			let blobText = text;
-
-			// Obsidian lists references inside `%%comments%%` too; the
-			// published note drops comments, so their files are not uploaded.
-			const comments = commentRanges(await file.cachedRead());
-
-			for (const embed of cache.embeds ?? []) {
-				if (isInComment(embed, comments)) continue;
-
-				try {
-					const linkedFile = this.metadataCache.getFirstLinkpathDest(
-						getLinkpath(embed.link),
-						filePath,
-					);
-
-					if (!linkedFile) continue;
-
-					if (
-						!SyncerPageCompiler.ASSET_EXTENSIONS.has(
-							linkedFile.extension,
-						)
-					) {
-						continue;
-					}
-
-					const blobLinkText = this.metadataCache.fileToLinktext(
-						linkedFile,
-						filePath,
-					);
-
-					const blobFullPath =
-						this.metadataCache.getFirstLinkpathDest(
-							linkedFile.path,
-							filePath,
-						)?.path ?? blobLinkText;
-
-					if (
-						!assets.some(
-							(asset) => asset.vaultPath === linkedFile.path,
-						)
-					) {
-						assets.push({
-							path: blobFullPath,
-							vaultPath: linkedFile.path,
-						});
-					}
-
-					const isWikilink = embed.original.startsWith("![[");
-					let replacement: string;
-
-					if (isWikilink) {
-						const inner = embed.original.slice(3, -2);
-						const pipeIndex = inner.indexOf("|");
-
-						const linkAndAnchor =
-							pipeIndex >= 0
-								? inner.substring(0, pipeIndex)
-								: inner;
-
-						const displayPart =
-							pipeIndex >= 0 ? inner.substring(pipeIndex) : "";
-
-						const anchorIndex = linkAndAnchor.indexOf("#");
-
-						const anchor =
-							anchorIndex >= 0
-								? linkAndAnchor.substring(anchorIndex)
-								: "";
-
-						replacement = `![[${blobFullPath}${anchor}${displayPart}]]`;
-					} else {
-						const altStart = embed.original.indexOf("[") + 1;
-						const altEnd = embed.original.indexOf("]");
-						const alt = embed.original.substring(altStart, altEnd);
-
-						const pathStart = embed.original.lastIndexOf("(") + 1;
-						const pathEnd = embed.original.lastIndexOf(")");
-
-						const pathWithAnchor = embed.original.substring(
-							pathStart,
-							pathEnd,
-						);
-
-						const anchorIndex = pathWithAnchor.indexOf("#");
-
-						const anchor =
-							anchorIndex >= 0
-								? pathWithAnchor.substring(anchorIndex)
-								: "";
-
-						replacement = `![${alt}](${blobFullPath}${anchor})`;
-					}
-
-					// Use text-based replacement instead of position-based.
-					// CachedMetadata offsets refer to the original vault text,
-					// but prior compiler steps (astTransform) re-serialize the text
-					// with different byte positions.
-					// Also try the escaped-pipe variant, since astTransform escapes
-					// `|` → `\|` inside wikilinks on table rows.
-					const escapedOriginal = embed.original.replace(
-						/(\[\[[^\]]*?)\|([^\]]*?\]\])/g,
-						"$1\\|$2",
-					);
-
-					// The replacer is a function so `$` in a file name is kept as is.
-					// Single .replace() is correct here — Obsidian's cache.embeds
-					// is position-unique (EmbedCache has position: Pos), so the
-					// loop iterates each occurrence individually. Each .replace()
-					// consumes the next remaining match in the string.
-					if (blobText.includes(embed.original)) {
-						blobText = blobText.replace(
-							embed.original,
-							() => replacement,
-						);
-					} else if (blobText.includes(escapedOriginal)) {
-						blobText = blobText.replace(
-							escapedOriginal,
-							() => replacement,
-						);
-					}
-				} catch {
-					continue;
-				}
-			}
-
-			// A plain link to media (`[[report.pdf]]`) is not rewritten, as links
-			// to notes are not, but its target is published so the link resolves.
-			for (const link of cache.links ?? []) {
-				if (isInComment(link, comments)) continue;
-
-				const linkedFile = this.resolveAsset(link.link, filePath);
-
-				if (
-					linkedFile &&
-					!assets.some((asset) => asset.vaultPath === linkedFile.path)
-				) {
-					assets.push({
-						path: linkedFile.path,
-						vaultPath: linkedFile.path,
-					});
-				}
-			}
-
-			this.collectGeneratedAssets(file, blobText, assets);
-
-			blobText = this.stripVaultPathFromLinks(blobText);
-
-			return [blobText, assets];
-		};
-
-	/**
-	 * Collect assets that only exist in compiled output.
-	 *
-	 * Obsidian's `cache.embeds` describes the note's source, so media rendered
-	 * by a Dataview or Datacore query is invisible to it and would never be
-	 * staged for publish. Only dynamic notes are scanned: a static note's
-	 * compiled embeds are already fully described by its source metadata.
-	 */
-	private collectGeneratedAssets(
-		file: PublishFile,
-		compiledText: string,
-		assets: Array<DeferredAsset>,
-	): void {
-		if (!file.hasDynamicContent) return;
-
-		const filePath = file.getPath();
-		const known = new Set(assets.map((asset) => asset.vaultPath));
-
-		for (const target of collectEmbedPaths(
-			this.parseForEmbedScan(compiledText),
-		)) {
-			const link = target.split("#")[0]?.trim();
-
-			if (!link) continue;
+			const startedAt = perfMetricsEnabled ? performance.now() : 0;
+			let compiled: ReturnType<typeof compileReferences>;
 
 			try {
-				const linkedFile = this.metadataCache.getFirstLinkpathDest(
-					getLinkpath(link),
-					filePath,
-				);
-
-				if (!linkedFile) continue;
-
-				if (
-					!SyncerPageCompiler.ASSET_EXTENSIONS.has(
-						linkedFile.extension,
-					)
-				) {
-					continue;
-				}
-
-				if (known.has(linkedFile.path)) continue;
-
-				known.add(linkedFile.path);
-				assets.push({
-					path: linkedFile.path,
-					vaultPath: linkedFile.path,
+				// One parse of the compiled note, integration output included, so
+				// media a query renders is found like media the note embeds.
+				compiled = compileReferences(parseNote(text), text, {
+					vaultPath: this.settings.vaultPath,
+					resolveAsset: (target) =>
+						this.resolveAsset(target, filePath)?.path ?? null,
 				});
-			} catch {
-				continue;
+			} catch (error) {
+				const message =
+					error instanceof Error ? error.message : String(error);
+
+				throw new Error(
+					`Markdown transform failed for "${file.getVaultPath()}": ${message}`,
+				);
 			}
-		}
-	}
+
+			if (perfMetricsEnabled) {
+				getPerfMetrics()?.addDuration("remarkMs", startedAt);
+			}
+
+			for (const path of compiled.assets) {
+				if (!assets.some((asset) => asset.vaultPath === path)) {
+					assets.push({ path, vaultPath: path });
+				}
+			}
+
+			return [compiled.text, assets];
+		};
 }

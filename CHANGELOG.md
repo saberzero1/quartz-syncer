@@ -19,7 +19,12 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 
 ### Fixed
 - An image in the vault named by `image` or `cover` (Obsidian Publish) or `socialImage`, as a wikilink, path or file name, is published with the note, and `socialImage` points at its published path. Before, the image was not uploaded and Quartz looked for it in `quartz/static/`. Needs `@quartz-community/og-image` with content-folder images (quartz-community/og-image#17) for the link preview to use it
-- Tables, `~~strikethrough~~`, task lists and footnotes are read as Markdown when publishing (remark-gfm), so wikilink alias pipes in table cells stay escaped. Published tables have their columns re-aligned, and a single `~` is published as `\~` so Quartz cannot read it as strikethrough
+- Notes are published as written. Syncer no longer parses a note and writes it back out, which reformatted it and broke some of it: `2*3*4` and `snake_case` words became broken emphasis, hard line breaks (two trailing spaces, or `\`) were dropped, tables were re-aligned, and code blocks were changed (`\[^…]` lost its backslash, `|` in a table row gained one). Only what has to change is edited, in place: frontmatter, query output, comments, embed paths and vault root folder prefixes. A single `~` is still published as `\~`, so Quartz v4 does not read `H~2~O` as strikethrough. The first publish after upgrading changes most published notes once
+- An embed inside a code block is no longer rewritten instead of the real embed after it
+- A Markdown image whose path has spaces (`![](My%20Image.png)`) is published as an image, not as text
+- A Dataview, Datacore, statblock or card-link query shown inside a code block, or inside a `%%comment%%`, is no longer run and replaced; an identical query after it is replaced instead
+- Frontmatter in notes with Windows (CRLF) line endings is replaced rather than published twice, and a `---` block after leading blank lines is no longer taken for frontmatter, as in Obsidian
+- Links and images that query output renders are published and rewritten like the note's own
 - Wikilinks with an alias returned by a Dataview or Datacore query in a table cell, including tables in callouts, no longer split the cell (#151, #154)
 - A Dataview table query inside a callout is published as a table rather than as text
 - Dataview fields no longer swallow text across lines, are no longer read from frontmatter or code, and no longer leak into Obsidian's cached frontmatter (#152)

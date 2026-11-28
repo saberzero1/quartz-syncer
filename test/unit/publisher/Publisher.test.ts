@@ -1132,17 +1132,10 @@ describe("Publisher", () => {
 						{ link: source.path, original: `[[${source.path}]]` },
 					],
 				} as ReturnType<typeof app.metadataCache.getCache>);
-				// The second lookup fails for markdown: retain the known source,
-				// while preserving the old blobLinkText destination and rewriting.
 				vi.spyOn(
 					app.metadataCache,
 					"getFirstLinkpathDest",
-				).mockImplementation((link) =>
-					type === "markdown" && link === source.path ? null : source,
-				);
-				vi.spyOn(app.metadataCache, "fileToLinktext").mockReturnValue(
-					"rewritten/photo.png",
-				);
+				).mockReturnValue(source);
 				const file = new PublishFile({
 					file: {
 						path,
@@ -1158,15 +1151,13 @@ describe("Publisher", () => {
 				});
 				const compiled = await compiler.generateMarkdown(file);
 				expect(app.vault.readBinary).not.toHaveBeenCalled();
-				const destination =
-					type === "markdown" ? "rewritten/photo.png" : source.path;
 				expect(compiled[1].blobs).toEqual([
-					{ path: destination, vaultPath: source.path },
+					{ path: source.path, vaultPath: source.path },
 				]);
 				if (type === "markdown") {
 					// The note has no frontmatter, so the compiled one is prepended.
 					expect(compiled[0]).toMatch(
-						/^---\npublish: true\n[\s\S]*---\n\n!\[\[rewritten\/photo\.png#center\|300\]\]\n$/,
+						/^---\npublish: true\n[\s\S]*---\n!\[\[images\/photo\.png#center\|300\]\]$/,
 					);
 				} else {
 					expect(compiled[0]).toBe(raw);
@@ -1183,13 +1174,7 @@ describe("Publisher", () => {
 						content: compiled[0],
 						encoding: "utf-8",
 					},
-					{
-						...assetChange,
-						path:
-							type === "markdown"
-								? "site/rewritten/photo.png"
-								: assetChange.path,
-					},
+					assetChange,
 				]);
 			},
 		);
@@ -2529,7 +2514,7 @@ describe("Publisher", () => {
 			app.vault.cachedRead = vi
 				.fn()
 				.mockResolvedValue(
-					"```dataview\nLIST\n```\n\n![[images/query-output.png]]\n",
+					"![[images/source.png]]\n\n```dataview\nLIST\n```\n\n![[images/query-output.png]]\n",
 				);
 			app.metadataCache.getCache = vi.fn().mockReturnValue({
 				frontmatter: { publish: true },

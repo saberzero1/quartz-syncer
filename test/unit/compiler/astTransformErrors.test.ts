@@ -7,8 +7,9 @@ import type { DataStore } from "src/cache/DataStore";
 
 vi.mock("src/cache/DataStore");
 
-vi.mock("@quartz-community/remark-obsidian", () => ({
-	default: () => () => {
+vi.mock("src/compiler/textEdits", async (importOriginal) => ({
+	...(await importOriginal<typeof import("src/compiler/textEdits")>()),
+	parseNote: () => {
 		throw new Error("synthetic tokenizer failure");
 	},
 }));
@@ -23,7 +24,10 @@ const makeCompiler = () =>
 	);
 
 const makeFile = (path: string): PublishFile =>
-	({ getVaultPath: () => path }) as unknown as PublishFile;
+	({
+		getVaultPath: () => path,
+		getPath: () => path,
+	}) as unknown as PublishFile;
 
 describe("astTransform error reporting", () => {
 	it("attributes a transform failure to the offending note", async () => {
