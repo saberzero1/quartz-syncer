@@ -367,33 +367,31 @@ describe("SyncerPageCompiler", () => {
 			expect(await compile(output)).toBe(output);
 		}
 
-		it("writes a table back", async () => {
+		it("leaves a table as written", async () => {
 			const result = await compile(
 				"| a | b |\n| --- | :-: |\n| 1 | **2** |\n",
 			);
 
-			expect(result).toBe(
-				"| a |   b   |\n| - | :---: |\n| 1 | **2** |\n",
-			);
+			expect(result).toBe("| a | b |\n| --- | :-: |\n| 1 | **2** |\n");
 			await expectStable(result);
 		});
 
-		it("writes a table inside a blockquote back", async () => {
+		it("leaves a table inside a blockquote as written", async () => {
 			const result = await compile(
 				"> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n",
 			);
 
-			expect(result).toBe("> | a | b |\n> | - | - |\n> | 1 | 2 |\n");
+			expect(result).toBe("> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n");
 			await expectStable(result);
 		});
 
-		it("writes a table inside a callout back", async () => {
+		it("leaves a table inside a callout as written", async () => {
 			const result = await compile(
 				"> [!note] Title\n> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n",
 			);
 
 			expect(result).toBe(
-				"> [!note] Title\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n",
+				"> [!note] Title\n> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n",
 			);
 			await expectStable(result);
 		});
@@ -508,30 +506,6 @@ describe("SyncerPageCompiler", () => {
 
 			expect(result).not.toContain("\\\\|");
 			expect(result).toContain("![[image.png\\|400]]");
-		});
-	});
-
-	describe("linkTargeting", () => {
-		it("removes target=_blank from dataview links", () => {
-			const { compiler } = makeCompiler();
-			const file = makeMockPublishFile();
-
-			const input =
-				'<a data-tooltip-position="top" aria-label="Note" data-href="Note" href="Note" class="internal-link" target="_blank" rel="noopener">Note</a>';
-
-			const result = compiler.linkTargeting(file)(input);
-
-			expect(result).not.toContain('target="_blank" rel="noopener"');
-		});
-
-		it("returns text unchanged when no target attributes exist", () => {
-			const { compiler } = makeCompiler();
-			const file = makeMockPublishFile();
-
-			const input = "Plain text with no links";
-			const result = compiler.linkTargeting(file)(input);
-
-			expect(result).toBe(input);
 		});
 	});
 
@@ -787,7 +761,7 @@ describe("SyncerPageCompiler", () => {
 				"[^1]: with *bold* and [link](url)",
 			);
 
-			expect(result).toContain("[^1]: with _bold_ and [link](url)");
+			expect(result).toContain("[^1]: with *bold* and [link](url)");
 			expect(result).not.toContain("\\[^1]:");
 		});
 
@@ -877,7 +851,7 @@ describe("SyncerPageCompiler", () => {
 				compiler.astTransform,
 			])("# Heading\n\nBody\n");
 
-			expect(text).toBe("---\npublish: true\n---\n\n# Heading\n\nBody\n");
+			expect(text).toBe("---\npublish: true\n---\n# Heading\n\nBody\n");
 		});
 	});
 
@@ -906,12 +880,10 @@ describe("SyncerPageCompiler", () => {
 			expect(text).toBe("x ![[media/a$&b.png]] y");
 		});
 
-		it("passes source file path to fileToLinktext and getFirstLinkpathDest", async () => {
+		it("resolves embeds from the note's own path", async () => {
 			const mc = new MetadataCache();
 
-			(mc.getCache as Mock).mockReturnValue({
-				embeds: [{ link: "image.png", original: "![[image.png]]" }],
-			});
+			(mc.getCache as Mock).mockReturnValue({});
 
 			const linkedFile = {
 				path: "attachments/image.png",
@@ -919,32 +891,21 @@ describe("SyncerPageCompiler", () => {
 			} as TFile;
 
 			(mc.getFirstLinkpathDest as Mock).mockReturnValue(linkedFile);
-			(mc.fileToLinktext as Mock).mockReturnValue(
-				"attachments/image.png",
-			);
 
 			const { compiler, vault } = makeCompiler({}, mc);
 			const file = makeMockPublishFile({ path: "folder/note.md" });
 
 			vi.spyOn(vault, "readBinary").mockResolvedValue(new ArrayBuffer(0));
 
-			await compiler.convertFileLinks(file)("![[image.png]]");
+			const [text] =
+				await compiler.convertFileLinks(file)("![[image.png]]");
 			expect(vault.readBinary).not.toHaveBeenCalled();
 
-			expect(mc.getFirstLinkpathDest).toHaveBeenNthCalledWith(
-				1,
+			expect(mc.getFirstLinkpathDest).toHaveBeenCalledWith(
 				"image.png",
 				"folder/note.md",
 			);
-			expect(mc.fileToLinktext).toHaveBeenCalledWith(
-				linkedFile,
-				"folder/note.md",
-			);
-			expect(mc.getFirstLinkpathDest).toHaveBeenNthCalledWith(
-				2,
-				"attachments/image.png",
-				"folder/note.md",
-			);
+			expect(text).toBe("![[attachments/image.png]]");
 		});
 
 		it("preserves anchors in wikilink embeds", async () => {
@@ -1168,7 +1129,8 @@ describe("SyncerPageCompiler", () => {
 			const [result] =
 				await compiler.convertFileLinks(file)("| ![[img\\|300]] |");
 
-			expect(result).toBe("| ![[attachments/img.png|300]] |");
+			// The pipe stays escaped: unescaped, it would split the table cell.
+			expect(result).toBe("| ![[attachments/img.png\\|300]] |");
 		});
 
 		it("replaces multiple embeds of the same file", async () => {
@@ -1703,7 +1665,7 @@ describe("SyncerPageCompiler", () => {
 			expect(assets).toEqual([]);
 		});
 
-		it("does not scan compiled output for a static note", async () => {
+		it("reads embeds from the compiled text of a static note too", async () => {
 			const mc = new MetadataCache();
 			(mc.getCache as Mock).mockReturnValue({ embeds: [] });
 			(mc.getFirstLinkpathDest as Mock).mockReturnValue(imageFile);
@@ -1715,7 +1677,9 @@ describe("SyncerPageCompiler", () => {
 				"![[images/query-output.png]]",
 			);
 
-			expect(assets).toEqual([]);
+			expect(assets.map((asset) => asset.vaultPath)).toEqual([
+				"images/query-output.png",
+			]);
 		});
 	});
 

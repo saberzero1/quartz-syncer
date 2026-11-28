@@ -1216,7 +1216,7 @@ describe("DataStore", () => {
 			});
 			const [text, assets] = (await file.compile()).getCompiledFile();
 			// The note has no frontmatter, so the compiled one is prepended.
-			expect(text).toMatch(/^---\npublish: true\n[\s\S]*---\n\nHello\n$/);
+			expect(text).toMatch(/^---\npublish: true\n[\s\S]*---\nHello\n$/);
 			expect(assets).toEqual({ blobs: [] });
 			await file.compile();
 			expect(compile).toHaveBeenCalledTimes(1);

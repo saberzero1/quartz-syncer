@@ -1,13 +1,5 @@
-import remarkObsidian from "@quartz-community/remark-obsidian";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
 import { visit } from "unist-util-visit";
-
-// The same parser the compiler uses (its `legacy` preset replaces
-// remark-parse's), so no second copy of it is bundled.
-const commentParser = unified()
-	.use(remarkParse)
-	.use(remarkObsidian, { keepComments: true });
+import { parseNote } from "src/compiler/textEdits";
 
 /** A `%%comment%%` span in a note's source, as character offsets. */
 export type CommentRange = readonly [start: number, end: number];
@@ -29,7 +21,7 @@ export function commentRanges(text: string): CommentRange[] {
 
 	const ranges: CommentRange[] = [];
 
-	visit(commentParser.parse(text), "comment", (node) => {
+	visit(parseNote(text), "comment", (node) => {
 		const start = node.position?.start.offset;
 		const end = node.position?.end.offset;
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PluginCompiler } from "src/compiler/PluginCompiler";
-import { App } from "obsidian";
+import { App, MetadataCache } from "obsidian";
 import type QuartzSyncerSettings from "src/models/settings";
 import { PublishFile } from "src/publishFile/PublishFile";
 import type {
@@ -277,13 +277,14 @@ describe("PluginCompiler — integration results on table rows", () => {
 			new App(),
 			{} as never,
 			makeSettings(),
-			{} as never,
+			new MetadataCache(),
 			{} as never,
 		);
 
 		return SyncerPageCompiler.escapeTableWikilinks(
 			await compiler.astTransform({
 				getVaultPath: () => "note.md",
+				getPath: () => "note.md",
 			} as unknown as PublishFile)(text),
 		);
 	}
@@ -347,5 +348,124 @@ describe("PluginCompiler — integration results on table rows", () => {
 		);
 
 		expect(result).toBe("| a | [[note\\|alias]] |\n");
+	});
+});
+
+describe("PluginCompiler — where queries run", () => {
+	const fence: PatternDescriptor = {
+		id: "dv-block",
+		pattern: /```dataview\n([\s\S]*?)\n```/g,
+		type: "block",
+	};
+
+	async function compileWith(
+		input: string,
+		patterns: PatternDescriptor[],
+		output: (match: PatternMatch) => string,
+	) {
+		vi.mocked(integrationRegistry.getVaultDependentEnabled).mockReturnValue(
+			[],
+		);
+		vi.mocked(integrationRegistry.getEnabled).mockReturnValue([
+			makeIntegration(patterns, output),
+		]);
+		const file = Object.assign(Object.create(PublishFile.prototype), {
+			dynamicSources: [],
+		}) as PublishFile;
+
+		return new PluginCompiler(new App(), makeSettings()).compile(file)(
+			input,
+		);
+	}
+
+	it("does not run a query shown inside a code block, and runs the real one", async () => {
+		const input = [
+			"Write it like this:",
+			"",
+			"````md",
+			"```dataview",
+			"LIST",
+			"```",
+			"````",
+			"",
+			"```dataview",
+			"LIST",
+			"```",
+			"",
+		].join("\n");
+
+		const result = await compileWith(input, [fence], () => "- result");
+
+		// The example stays as written; the identical query after it runs.
+		expect(result).toBe(
+			[
+				"Write it like this:",
+				"",
+				"````md",
+				"```dataview",
+				"LIST",
+				"```",
+				"````",
+				"",
+				"- result",
+				"",
+			].join("\n"),
+		);
+	});
+
+	it("does not run a query inside a comment", async () => {
+		const compile = vi.fn(() => "- result");
+		const input = "%%\n```dataview\nLIST\n```\n%%\n";
+
+		expect(await compileWith(input, [fence], compile)).toBe(input);
+		expect(compile).not.toHaveBeenCalled();
+	});
+
+	it("runs an inline query written as inline code", async () => {
+		const inline: PatternDescriptor = {
+			id: "dv-inline",
+			pattern: /`= ([^`]+)`/g,
+			type: "inline",
+		};
+
+		expect(
+			await compileWith(
+				"Name: `= this.file.name`",
+				[inline],
+				() => "Note",
+			),
+		).toBe("Name: Note");
+	});
+
+	it("terminates on a pattern without the global flag", async () => {
+		const anyCharacter: PatternDescriptor = {
+			id: "dv-unresolved",
+			pattern: /[\s\S]/m,
+			type: "block",
+		};
+
+		expect(
+			await compileWith("ab", [anyCharacter], (m) => m.fullMatch),
+		).toBe("ab");
+	});
+
+	it("drops Dataview's target=_blank from query output only", async () => {
+		const placeholder: PatternDescriptor = {
+			id: "query",
+			pattern: /\{\{query\}\}/g,
+			type: "inline",
+		};
+		const link =
+			'<a href="Note" class="internal-link" target="_blank" rel="noopener">Note</a>';
+
+		const result = await compileWith(
+			`{{query}} and <a href="x" target="_blank" rel="noopener">mine</a>`,
+			[placeholder],
+			() => link,
+		);
+
+		expect(result).toBe(
+			'<a href="Note" class="internal-link" >Note</a> and <a href="x" target="_blank" rel="noopener">mine</a>',
+		);
 	});
 });

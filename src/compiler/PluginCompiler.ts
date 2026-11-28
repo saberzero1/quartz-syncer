@@ -2,6 +2,14 @@ import { TCompilerStep } from "src/compiler/SyncerPageCompiler";
 import { PublishFile } from "src/publishFile/PublishFile";
 import { App } from "obsidian";
 import { escapeInsertedTableWikilinks } from "src/compiler/tableRows";
+import {
+	applyEdits,
+	codeAndCommentRanges,
+	isInsideRange,
+	type TextEdit,
+	type TextRange,
+} from "src/compiler/textEdits";
+import { DATAVIEW_LINK_TARGET_BLANK_REGEX } from "src/utils/regexes";
 import QuartzSyncerSettings from "src/models/settings";
 import {
 	integrationRegistry,
@@ -130,54 +138,68 @@ export class PluginCompiler {
 		text: string,
 		context: CompileContext,
 	): Promise<{ text: string; matched: boolean; failed: boolean }> {
-		let compiledText = text;
 		let matched = false;
 		let failed = false;
 		const patterns = integration.getPatterns();
+		const edits: TextEdit[] = [];
+		let skipRanges: TextRange[] | null = null;
 
 		for (const descriptor of patterns) {
-			const regex = new RegExp(
-				descriptor.pattern.source,
-				descriptor.pattern.flags,
-			);
-			const matches: PatternMatch[] = [];
+			// Without `g`, `exec` restarts at 0 every time and never ends.
+			const flags = descriptor.pattern.flags.includes("g")
+				? descriptor.pattern.flags
+				: `${descriptor.pattern.flags}g`;
+			const regex = new RegExp(descriptor.pattern.source, flags);
+			let match: RegExpExecArray | null;
 
-			let match;
-
-			// Match against the original text intentionally — not compiledText.
-			// This prevents cascading replacements where pattern A's output
-			// could trigger false matches in pattern B.
+			// Match against this integration's input, not the text being built,
+			// so one pattern's output never triggers another pattern.
 			while ((match = regex.exec(text)) !== null) {
-				matches.push({
+				if (match[0] === "") {
+					regex.lastIndex += 1;
+					continue;
+				}
+
+				// A query written inside a code block (documenting one) or a
+				// comment is not run. Parsed once, and only once something matched.
+				skipRanges ??= codeAndCommentRanges(text);
+
+				if (isInsideRange(match.index, skipRanges)) continue;
+
+				const patternMatch: PatternMatch = {
 					descriptor,
 					fullMatch: match[0],
 					captures: match.slice(1),
-				});
-			}
+				};
 
-			for (const patternMatch of matches) {
 				matched = true;
 				const result = await integration.compile(patternMatch, context);
 				if (!result.successful) failed = true;
 
-				// An integration result is inserted as-is, before the note is parsed. A
-				// wikilink alias pipe in it would split a table cell (#151, #154).
-				const resultText = escapeInsertedTableWikilinks(
-					compiledText,
-					compiledText.indexOf(patternMatch.fullMatch),
-					result.text,
+				// Dataview renders links with `target="_blank"`; Quartz opens
+				// internal links itself.
+				const output = result.text.replace(
+					DATAVIEW_LINK_TARGET_BLANK_REGEX,
+					"",
 				);
 
-				// A function replacer: a string one would expand `$$`, `$&`, `$'`
-				// and `` $` `` in the result (math, statblock and query output).
-				compiledText = compiledText.replace(
-					patternMatch.fullMatch,
-					() => resultText,
-				);
+				edits.push({
+					start: match.index,
+					end: match.index + match[0].length,
+					// An integration result is inserted as-is. A wikilink alias
+					// pipe in it would split a table cell (#151, #154).
+					text: escapeInsertedTableWikilinks(
+						text,
+						match.index,
+						output,
+					),
+				});
 			}
 		}
 
-		return { text: compiledText, matched, failed };
+		// At their own positions: replacing the first occurrence of the match
+		// text hit an identical query written earlier, in a code block.
+		return { text: applyEdits(text, edits), matched, failed };
 	}
 
 	getEnabledIntegrations(): PluginIntegration[] {
