@@ -41,19 +41,21 @@ describe("QuartzRunner", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("update calls npx quartz update", async () => {
+	it("upgrade calls npx quartz upgrade, not update", async () => {
 		const run = vi.fn().mockResolvedValue(successResult);
 		const runner = new QuartzRunner(
 			{ run } as unknown as ProcessRunner,
 			"/repo",
 		);
-		await runner.update();
+		await runner.upgrade();
 
-		expect(run).toHaveBeenCalledWith({
-			binary: "npx",
-			args: ["quartz", "update"],
-			cwd: "/repo",
-		});
+		expect(run).toHaveBeenCalledWith(
+			expect.objectContaining({
+				binary: "npx",
+				args: ["quartz", "upgrade"],
+				cwd: "/repo",
+			}),
+		);
 	});
 
 	it("pluginAdd calls correct args", async () => {

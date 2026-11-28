@@ -347,7 +347,7 @@ export function renderOverviewTab(
 		);
 	});
 
-	registerAction("Update", "update", () => {
+	registerAction("Upgrade", "upgrade", () => {
 		if (!plugin.quartzRunner) {
 			new Notice("Quartz runner is unavailable.");
 			return;
@@ -362,16 +362,16 @@ export function renderOverviewTab(
 				const gitPath = await plugin.binaryDetector.detect("git");
 				if (!gitPath) {
 					new Notice(
-						"Git is required for Quartz updates. Install git and ensure it is on your system path.",
+						"Git is required for Quartz upgrades. Install git and ensure it is on your system path.",
 					);
 					return;
 				}
 			}
 			runTerminalAction(
-				"Update Quartz",
+				"Upgrade Quartz",
 				async ({ onStdout, onStderr, signal }) => {
 					try {
-						const result = await plugin.quartzRunner?.update({
+						const result = await plugin.quartzRunner?.upgrade({
 							cwd: resolvedRepoPath,
 							signal,
 							onStdout,
@@ -379,7 +379,7 @@ export function renderOverviewTab(
 						});
 						if (!result?.ok) {
 							throw new Error(
-								result?.error ?? "Quartz update failed",
+								result?.error ?? "Quartz upgrade failed",
 							);
 						}
 					} finally {

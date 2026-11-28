@@ -33,13 +33,13 @@ export function createUpgradeHandler(plugin: QuartzSyncer): CliHandler {
 				success: true,
 				data: {
 					message:
-						"Dry run: would run 'npx quartz update' in local Quartz repository.",
+						"Dry run: would run 'npx quartz upgrade' in local Quartz repository.",
 					quartzRepoPath: plugin.settings.quartzRepoPath,
 				},
 			};
 		}
 
-		const result = await quartzRunner.update({
+		const result = await quartzRunner.upgrade({
 			cwd: plugin.settings.quartzRepoPath,
 		});
 
@@ -49,7 +49,7 @@ export function createUpgradeHandler(plugin: QuartzSyncer): CliHandler {
 
 		return {
 			success: true,
-			data: { message: "Quartz updated successfully." },
+			data: { message: "Quartz upgraded successfully." },
 		};
 	};
 }

@@ -230,14 +230,14 @@ export const COMMAND_REGISTRY = [
 	},
 	{
 		name: "quartz-syncer:upgrade",
-		description: "Pull upstream Quartz changes.",
+		description: "Upgrade the local Quartz site (npx quartz upgrade).",
 		args: [
 			{ name: "format", description: "Output format (json or text)." },
 		],
 		flags: [
 			{
 				name: "dry-run",
-				description: "Preview the update without running.",
+				description: "Preview the upgrade without running.",
 			},
 			{ name: "help", description: "Show help for this command." },
 		],

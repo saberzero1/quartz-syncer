@@ -109,42 +109,35 @@ export class QuartzRunner {
 		return 30000;
 	}
 
-	async update(
-		options?: QuartzRunnerOptions | string,
+	/**
+	 * Runs `npx quartz upgrade`, the core upgrade in every Quartz 5.x. Not
+	 * `update`: in 5.0 that only updates plugins, from 5.1 it is an alias.
+	 */
+	async upgrade(
+		options?: QuartzRunnerOptions,
 	): Promise<QuartzRunnerResult<Record<string, never>>> {
 		if (!Platform.isDesktopApp) {
 			return { ok: false, error: "Desktop only" };
 		}
-		const resolvedOptions =
-			typeof options === "string" ? { cwd: options } : options;
-		const cwd = this.resolveCwd(resolvedOptions?.cwd);
+		const cwd = this.resolveCwd(options?.cwd);
 		if (!cwd) {
 			return { ok: false, error: "Quartz repo path not set" };
 		}
-		const config = {
-			binary: "npx" as const,
-			args: ["quartz", "update"],
-			cwd,
-		};
 		const result = await this.runner.run({
-			...config,
-			...(resolvedOptions?.timeout !== undefined
-				? { timeout: resolvedOptions.timeout }
+			binary: "npx",
+			args: ["quartz", "upgrade"],
+			cwd,
+			...(options?.timeout !== undefined
+				? { timeout: options.timeout }
 				: {}),
-			...(resolvedOptions?.signal
-				? { signal: resolvedOptions.signal }
-				: {}),
-			...(resolvedOptions?.onStdout
-				? { onStdout: resolvedOptions.onStdout }
-				: {}),
-			...(resolvedOptions?.onStderr
-				? { onStderr: resolvedOptions.onStderr }
-				: {}),
+			...(options?.signal ? { signal: options.signal } : {}),
+			...(options?.onStdout ? { onStdout: options.onStdout } : {}),
+			...(options?.onStderr ? { onStderr: options.onStderr } : {}),
 		});
 		if (result.exitCode !== 0) {
 			return {
 				ok: false,
-				error: result.error ?? result.stderr ?? "quartz update failed",
+				error: result.error ?? result.stderr ?? "quartz upgrade failed",
 				processResult: result,
 			};
 		}

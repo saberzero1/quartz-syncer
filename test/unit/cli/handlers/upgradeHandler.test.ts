@@ -14,16 +14,16 @@ describe("upgradeHandler", () => {
 	});
 
 	it.each<QuartzVersion>(["v4", "unknown"])(
-		"blocks updates for %s",
+		"blocks upgrades for %s",
 		async (version) => {
-			const update = vi.fn();
+			const upgrade = vi.fn();
 			const plugin = buildPlugin({
 				settings: {
 					...buildPlugin().settings,
 					enableSystemCommands: true,
 					quartzRepoPath: "/repo",
 				},
-				quartzRunner: { update } as unknown as QuartzRunner,
+				quartzRunner: { upgrade } as unknown as QuartzRunner,
 			});
 			plugin.quartzCompatibility = new QuartzCompatibility(plugin);
 			vi.spyOn(
@@ -40,13 +40,13 @@ describe("upgradeHandler", () => {
 				success: false,
 				error: V4_MANAGEMENT_UNSUPPORTED,
 			});
-			expect(update).not.toHaveBeenCalled();
+			expect(upgrade).not.toHaveBeenCalled();
 		},
 	);
 
-	it("runs the local quartz update when system commands are enabled", async () => {
+	it("runs the local quartz upgrade when system commands are enabled", async () => {
 		const quartzRunner = {
-			update: vi.fn(async () => ({ ok: true })),
+			upgrade: vi.fn(async () => ({ ok: true })),
 		} as unknown as QuartzRunner;
 		const plugin = buildPlugin({
 			settings: {
@@ -59,18 +59,18 @@ describe("upgradeHandler", () => {
 		const handler = createUpgradeHandler(plugin);
 
 		const result = await handler(buildParams());
-		expect(quartzRunner.update).toHaveBeenCalledWith({
+		expect(quartzRunner.upgrade).toHaveBeenCalledWith({
 			cwd: "/tmp/quartz",
 		});
 		expect(result).toEqual({
 			success: true,
-			data: { message: "Quartz updated successfully." },
+			data: { message: "Quartz upgraded successfully." },
 		});
 	});
 
-	it("returns an error when the quartz update fails", async () => {
+	it("returns an error when the quartz upgrade fails", async () => {
 		const quartzRunner = {
-			update: vi.fn(async () => ({ ok: false, error: "Update failed" })),
+			upgrade: vi.fn(async () => ({ ok: false, error: "Update failed" })),
 		} as unknown as QuartzRunner;
 		const plugin = buildPlugin({
 			settings: {
