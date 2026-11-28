@@ -26,6 +26,7 @@ import { visit } from "unist-util-visit";
 import { PublishFile } from "src/publishFile/PublishFile";
 import { resolveSocialImage } from "src/compiler/frontmatterImage";
 import { PluginCompiler } from "src/compiler/PluginCompiler";
+import { commentRanges, isInComment } from "src/compiler/commentRanges";
 import { escapeTableWikilinks } from "src/compiler/tableRows";
 import { DataStore } from "src/cache/DataStore";
 import {
@@ -465,10 +466,16 @@ export class SyncerPageCompiler {
 			return assets;
 		}
 
+		// Obsidian lists references inside `%%comments%%` too; the published
+		// note drops comments, so their files must not be uploaded.
+		const comments = commentRanges(await file.cachedRead());
+
 		for (const reference of [
 			...(cache?.embeds ?? []),
 			...(cache?.links ?? []),
 		]) {
+			if (isInComment(reference, comments)) continue;
+
 			// getLinkpath drops an anchor (![[img.webp#right]], [[doc.pdf#page=2]]).
 			const linkedFile = this.resolveAsset(
 				reference.link,
@@ -522,7 +529,13 @@ export class SyncerPageCompiler {
 
 			let blobText = text;
 
+			// Obsidian lists references inside `%%comments%%` too; the
+			// published note drops comments, so their files are not uploaded.
+			const comments = commentRanges(await file.cachedRead());
+
 			for (const embed of cache.embeds ?? []) {
+				if (isInComment(embed, comments)) continue;
+
 				try {
 					const linkedFile = this.metadataCache.getFirstLinkpathDest(
 						getLinkpath(embed.link),
@@ -642,6 +655,8 @@ export class SyncerPageCompiler {
 			// A plain link to media (`[[report.pdf]]`) is not rewritten, as links
 			// to notes are not, but its target is published so the link resolves.
 			for (const link of cache.links ?? []) {
+				if (isInComment(link, comments)) continue;
+
 				const linkedFile = this.resolveAsset(link.link, filePath);
 
 				if (

@@ -9,6 +9,7 @@ Cache databases are now scoped per vault. Obsidian shares IndexedDB across an in
 As a result, the first publish after upgrading performs a one-time re-clone of the Quartz repository and a one-time recompile of published notes. Both happen lazily on first use rather than at startup, but large vaults and large repositories will notice the delay once. Databases from earlier versions are left in place so that downgrading still works.
 
 ### Security
+- Images and files that a note mentions only inside a `%%comment%%` are no longer uploaded with it. The comment itself was removed from the published note, but Obsidian lists the embeds and links inside comments, and Syncer uploaded their files to the repository, where anyone with access to it (or a public site, at its path) could see them. Check your repository for files you only referenced in comments
 - Notes protected with a `password` are now published with it, so Quartz's encrypted-pages plugin encrypts them. With "Include all properties" off (the default), `password` and `unlisted` were dropped, and a protected note was published unencrypted and listed. `password`, `unlisted` and `stealth` are now always published when set. Check any published note that has a `password`: earlier versions published its content in plain text, and it stays in the repository's history
 
 ### Added
