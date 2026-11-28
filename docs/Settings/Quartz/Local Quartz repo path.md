@@ -10,6 +10,10 @@ default_value: '`""`'
 
 The absolute path to a Quartz repository checked out on this machine.
 
+> [!INFO] Stored per device
+>
+> This setting is kept on each device separately and is not shared through Obsidian Sync, so a phone and a computer, or two computers with their Quartz repository in different places, keep their own value. The first time a device runs a version with per-device settings, it starts from the value in the synced settings.
+
 > [!NOTE] Desktop only
 >
 > This setting lives on the desktop-only **Quartz** settings page. Mobile has no local checkout and no way to run Quartz commands.

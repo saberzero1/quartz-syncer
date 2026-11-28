@@ -110,7 +110,8 @@ Declarative settings only (Obsidian minAppVersion 1.13). Definitions in `getSett
 - Strict TypeScript. No `as any`, no `@ts-ignore`.
 - Tabs for indentation.
 - Sentence case for user-facing strings.
-- No new runtime dependencies. One approved exception: `remark-gfm`, which `astTransform` needs to write tables, strikethrough and other GFM nodes back to Markdown (remark-obsidian parses them, but remark-stringify has no handlers for them without it).
+- No new runtime dependencies.
+- Never write a note back from its syntax tree (remark-stringify). The compiler parses once with remark-obsidian and edits only the nodes that change, at their offsets (`src/compiler/textEdits.ts`, `noteReferences.ts`), so everything else is published exactly as written.
 - `Platform.isDesktopApp` (not `Platform.isDesktop`).
 - Keep `src/main.ts` minimal — lifecycle + settings only.
 

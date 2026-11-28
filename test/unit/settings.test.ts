@@ -333,3 +333,131 @@ describe("vaultPath migration", () => {
 		expect(plugin.settings.vaultPath).toBe("/");
 	});
 });
+
+describe("device settings (#136)", () => {
+	function createDevice(
+		savedData: Record<string, unknown>,
+		stored: Record<string, unknown> | null,
+	) {
+		const storage = new Map<string, unknown>();
+		if (stored) storage.set("quartz-syncer-device-settings", stored);
+		const app = {
+			loadLocalStorage: vi.fn((key: string) => storage.get(key) ?? null),
+			saveLocalStorage: vi.fn((key: string, value: unknown) => {
+				storage.set(key, value);
+			}),
+		};
+		const plugin = new QuartzSyncer(
+			app as unknown as App,
+			{ version: "9.9.9" } as PluginManifest,
+		) as QuartzSyncer;
+		// The Plugin mock ignores its constructor arguments.
+		(plugin as unknown as { app: unknown }).app = app;
+		let data = savedData;
+		plugin.loadData = vi.fn(async () => data);
+		plugin.saveData = vi.fn(async (value: unknown) => {
+			data = JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+		});
+		return {
+			plugin,
+			storage,
+			setData: (next: Record<string, unknown>) => {
+				data = next;
+			},
+			getData: () => data,
+		};
+	}
+
+	const stored = () => ({
+		publishTarget: "local",
+		quartzRepoPath: "/home/me/quartz",
+		enableSystemCommands: true,
+		autoPublishInterval: 5,
+		remoteFetchInterval: 30,
+	});
+
+	it("keeps this device's values over the ones in synced data.json", async () => {
+		const { plugin } = createDevice(
+			{
+				publishTarget: "remote",
+				quartzRepoPath: "/Users/other/quartz",
+				enableSystemCommands: false,
+				autoPublishInterval: 0,
+				remoteFetchInterval: 60,
+				gitRemoteUrl: "https://example.com/site.git",
+			},
+			stored(),
+		);
+
+		await plugin.loadSettings();
+
+		expect(plugin.settings).toMatchObject({
+			...stored(),
+			gitRemoteUrl: "https://example.com/site.git",
+		});
+	});
+
+	it("adopts data.json's values on a device's first start", async () => {
+		const { plugin, storage } = createDevice(
+			{ quartzRepoPath: "/home/me/quartz", publishTarget: "local" },
+			null,
+		);
+
+		await plugin.loadSettings();
+
+		expect(plugin.settings.quartzRepoPath).toBe("/home/me/quartz");
+		expect(storage.get("quartz-syncer-device-settings")).toMatchObject({
+			quartzRepoPath: "/home/me/quartz",
+			publishTarget: "local",
+		});
+	});
+
+	it("does not rewrite data.json on a start that changes nothing shared", async () => {
+		const first = createDevice({}, stored());
+		await first.plugin.loadSettings();
+		const settled = first.getData();
+
+		// Another device saved different values for its own device keys.
+		const { plugin } = createDevice(
+			{ ...settled, quartzRepoPath: "/Users/other/quartz" },
+			stored(),
+		);
+		await plugin.loadSettings();
+
+		expect(plugin.saveData).not.toHaveBeenCalled();
+		expect(plugin.settings.quartzRepoPath).toBe("/home/me/quartz");
+	});
+
+	it("takes over shared settings from another device without writing back", async () => {
+		const device = createDevice({}, stored());
+		await device.plugin.loadSettings();
+		const settings = device.plugin.settings;
+		vi.mocked(device.plugin.saveData).mockClear();
+
+		device.setData({
+			...device.getData(),
+			gitRemoteUrl: "https://example.com/new.git",
+			quartzRepoPath: "",
+			publishTarget: "remote",
+		});
+		await device.plugin.onExternalSettingsChange();
+
+		expect(device.plugin.settings).toBe(settings);
+		expect(settings.gitRemoteUrl).toBe("https://example.com/new.git");
+		expect(settings.quartzRepoPath).toBe("/home/me/quartz");
+		expect(settings.publishTarget).toBe("local");
+		expect(device.plugin.saveData).not.toHaveBeenCalled();
+	});
+
+	it("stores device values when settings are saved", async () => {
+		const { plugin, storage } = createDevice({}, stored());
+		await plugin.loadSettings();
+
+		plugin.settings.quartzRepoPath = "/home/me/other-site";
+		await plugin.saveSettings();
+
+		expect(storage.get("quartz-syncer-device-settings")).toMatchObject({
+			quartzRepoPath: "/home/me/other-site",
+		});
+	});
+});

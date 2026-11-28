@@ -10,6 +10,10 @@ default_value: "60"
 
 Controls how frequently Quartz Syncer fetches the latest state of your remote repository in the background.
 
+> [!INFO] Stored per device
+>
+> This setting is kept on each device separately and is not shared through Obsidian Sync, so a phone and a computer, or two computers with their Quartz repository in different places, keep their own value. The first time a device runs a version with per-device settings, it starts from the value in the synced settings.
+
 When the Publication Center opens, it needs to know what's currently published on your Quartz site. With background fetching enabled, this information is already cached, making the Publication Center open instantly instead of waiting for a network round-trip (~400ms).
 
 ## Behavior

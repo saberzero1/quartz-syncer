@@ -10,6 +10,10 @@ default_value: "`Remote repository`"
 
 Quartz Syncer can publish to two different places. This setting picks which one, and it is the only thing that picks it.
 
+> [!INFO] Stored per device
+>
+> This setting is kept on each device separately and is not shared through Obsidian Sync, so a phone and a computer, or two computers with their Quartz repository in different places, keep their own value. The first time a device runs a version with per-device settings, it starts from the value in the synced settings.
+
 | Option | Where notes are written | Availability |
 | --- | --- | --- |
 | **Remote repository** (default) | Committed and pushed to the Git remote configured under [[Settings/Git/index\|Git settings]]. | All platforms |
