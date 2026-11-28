@@ -1163,11 +1163,14 @@ describe("Publisher", () => {
 				expect(compiled[1].blobs).toEqual([
 					{ path: destination, vaultPath: source.path },
 				]);
-				expect(compiled[0]).toBe(
-					type === "markdown"
-						? "![[rewritten/photo.png#center|300]]\n"
-						: raw,
-				);
+				if (type === "markdown") {
+					// The note has no frontmatter, so the compiled one is prepended.
+					expect(compiled[0]).toMatch(
+						/^---\npublish: true\n[\s\S]*---\n\n!\[\[rewritten\/photo\.png#center\|300\]\]\n$/,
+					);
+				} else {
+					expect(compiled[0]).toBe(raw);
+				}
 				vi.mocked(dataStore.loadLocalFile).mockResolvedValue(compiled);
 				const result = await publisher.publishBatch([file]);
 				expect(result.success).toBe(true);

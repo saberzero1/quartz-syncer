@@ -2,6 +2,7 @@ import { Notice, Platform } from "obsidian";
 import type QuartzSyncer from "src/main";
 import { qsDom } from "src/operability/DomContract";
 import type { IOperabilityEventSink } from "src/operability/types";
+import { NodeDetector } from "src/quartz/NodeDetector";
 import { TerminalOutputModal } from "src/views/TerminalOutput/TerminalOutputModal";
 import {
 	expandTilde,
@@ -181,6 +182,10 @@ export function renderSetupTab(
 			new Notice("Npm runner is unavailable.");
 			return;
 		}
+		if (!plugin.quartzRunner) {
+			new Notice("Quartz runner is unavailable.");
+			return;
+		}
 		const resolvedDest = expandTilde(dest);
 		const pathModule = getModule<{
 			dirname: (path: string) => string;
@@ -204,36 +209,11 @@ export function renderSetupTab(
 			"Clone Quartz repository",
 			async ({ onStdout, onStderr, signal }) => {
 				try {
-					const cloneResult = await plugin.gitRunner?.clone(
-						url,
-						destName,
-						{
-							cwd: parentDir,
-							signal,
-							onStdout,
-							onStderr,
-						},
+					await cloneQuartzSite(
+						plugin,
+						{ url, parentDir, destName, fullDestPath },
+						{ onStdout, onStderr, signal },
 					);
-					if (!cloneResult?.ok) {
-						throw new Error(
-							cloneResult?.error ?? "git clone failed",
-						);
-					}
-
-					const installResult = await plugin.npmRunner?.install({
-						cwd: fullDestPath,
-						signal,
-						onStdout,
-						onStderr,
-					});
-					if (!installResult?.ok) {
-						throw new Error(
-							installResult?.error ?? "npm install failed",
-						);
-					}
-
-					plugin.settings.quartzRepoPath = fullDestPath;
-					await plugin.saveSettings();
 					new Notice("Quartz repository cloned and linked.");
 					options?.onNavigateToOverview?.();
 				} finally {
@@ -243,6 +223,93 @@ export function renderSetupTab(
 			eventSink,
 		).open();
 	});
+}
+
+type CloneTarget = {
+	url: string;
+	parentDir: string;
+	destName: string;
+	fullDestPath: string;
+};
+
+type CloneIo = {
+	onStdout: (line: string) => void;
+	onStderr: (line: string) => void;
+	signal: AbortSignal;
+};
+
+/**
+ * Clone → Node check → npm install → `quartz plugin install` → link. Quartz
+ * v5 installs plugins into `.quartz/`, which git ignores, so a fresh clone
+ * can't build until the plugin install has run.
+ */
+export async function cloneQuartzSite(
+	plugin: Pick<
+		QuartzSyncer,
+		"gitRunner" | "npmRunner" | "quartzRunner" | "settings" | "saveSettings"
+	>,
+	target: CloneTarget,
+	io: CloneIo,
+): Promise<void> {
+	const { url, parentDir, destName, fullDestPath } = target;
+	const { onStdout, onStderr, signal } = io;
+
+	// Before cloning: no point fetching a site this Node can't run.
+	const nodeDetector = new NodeDetector();
+	const nodeBefore = await nodeDetector.checkRequirement();
+	if (!nodeBefore.ok) {
+		throw new Error(nodeBefore.message);
+	}
+
+	const cloneResult = await plugin.gitRunner?.clone(url, destName, {
+		cwd: parentDir,
+		signal,
+		onStdout,
+		onStderr,
+	});
+	if (!cloneResult?.ok) {
+		throw new Error(cloneResult?.error ?? "git clone failed");
+	}
+
+	// The site may declare a higher floor in engines.node.
+	const nodeForSite = await nodeDetector.checkRequirement(fullDestPath);
+	if (!nodeForSite.ok) {
+		throw new Error(
+			`Cloned to ${fullDestPath}, but did not install it: ${nodeForSite.message}`,
+		);
+	}
+
+	const installResult = await plugin.npmRunner?.install({
+		cwd: fullDestPath,
+		signal,
+		onStdout,
+		onStderr,
+	});
+	if (!installResult?.ok) {
+		throw new Error(installResult?.error ?? "npm install failed");
+	}
+
+	const pluginResult = plugin.quartzRunner
+		? await plugin.quartzRunner.pluginInstall({
+				cwd: fullDestPath,
+				signal,
+				onStdout,
+				onStderr,
+				// Clones every configured plugin; Cancel still works.
+				timeout: -1,
+			})
+		: ({ ok: false, error: "Quartz runner is unavailable." } as const);
+
+	// Link even if the plugin install failed: the site is cloned and its
+	// dependencies are installed, so retrying needs only the one command.
+	plugin.settings.quartzRepoPath = fullDestPath;
+	await plugin.saveSettings();
+
+	if (!pluginResult.ok) {
+		throw new Error(
+			`Cloned and linked ${fullDestPath}, but installing its Quartz plugins failed: ${pluginResult.error}. Run \`npx quartz plugin install\` in the site folder.`,
+		);
+	}
 }
 
 function validateRepoPath(repoPath: string): RepoValidation {

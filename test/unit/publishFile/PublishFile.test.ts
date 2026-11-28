@@ -1,3 +1,4 @@
+import { parse as parseYaml } from "yaml";
 import { describe, expect, it, vi } from "vitest";
 import { App, MetadataCache, TFile, Vault } from "obsidian";
 import { PublishFile, getSpecialFileType } from "src/publishFile/PublishFile";
@@ -1113,5 +1114,73 @@ describe("PublishFile", () => {
 		expect(compiled).toContain("status: done");
 		expect(compiled).toContain("other: thing");
 		expect(compiled).toContain("title: Hello");
+	});
+
+	// Issue #152.
+	describe("dataview fields in frontmatter", () => {
+		function makeDataviewFile(frontmatter: Record<string, unknown>) {
+			return new PublishFile({
+				file: makeFile({
+					path: "notes/test.md",
+					name: "test.md",
+					extension: "md",
+				}),
+				compiler: makeCompiler(["content", { blobs: [] }]),
+				metadataCache: makeMetadataCache(frontmatter),
+				vault: new Vault(),
+				settings: {
+					...baseSettings,
+					useDataview: true,
+					includeAllFrontmatter: true,
+				},
+				datastore: makeDatastore(),
+			});
+		}
+
+		const note =
+			"---\ndg-publish: true\n---\n\nsome markdown\n\n`some code`\n\n> a blockquote\n\n> [!note] a callout\n> callout content\n\n(x:: an inline field )\n\n```js\nconst a = { k:: 1 }\n```\n";
+
+		it("reads only the fields themselves, not text across lines", () => {
+			const compiled = parseYaml(
+				makeDataviewFile({ "dg-publish": true })
+					.getCompiledFrontmatter(note)
+					.slice(4, -4),
+			) as Record<string, unknown>;
+
+			for (const key of Object.keys(compiled)) {
+				expect(key).toMatch(/^[\w-]+$/);
+			}
+			expect(compiled.x).toBe("an inline field ");
+			expect(compiled).not.toHaveProperty("const a = { k");
+		});
+
+		it("does not read fields in frontmatter or code", () => {
+			const compiled = makeDataviewFile({}).getCompiledFrontmatter(
+				"---\nyaml:: no\n---\nreal:: yes\n`code:: no`\n```\nfenced:: no\n```\n> ~~~\n> quoted:: no\n> ~~~\nafter:: yes\n",
+			);
+
+			expect(compiled).toContain("real: yes");
+			expect(compiled).toContain("after: yes");
+			expect(compiled).not.toMatch(/yaml|code|fenced|quoted/);
+		});
+
+		it("does not let a field's key span lines", () => {
+			const compiled = makeDataviewFile({}).getCompiledFrontmatter(
+				"first line\nkey:: value\n",
+			);
+
+			expect(compiled).toContain("key: value");
+			expect(compiled).not.toContain("first line");
+		});
+
+		it("does not add fields to Obsidian's cached frontmatter", () => {
+			const frontmatter: Record<string, unknown> = {
+				"dg-publish": true,
+			};
+
+			makeDataviewFile(frontmatter).getCompiledFrontmatter(note);
+
+			expect(frontmatter).toEqual({ "dg-publish": true });
+		});
 	});
 });

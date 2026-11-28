@@ -437,3 +437,111 @@ describe("normalizeCliParams", () => {
 		expect(params.flags.has("value")).toBe(false);
 	});
 });
+
+// `quartz-syncer:publish` without an action is the CLI's "publish all
+// changes": every new and changed note, no deletions. Publishing is not
+// destructive, so unlike `delete` and `sync force` it needs no `force`.
+describe("quartz-syncer:publish as publish all changes", () => {
+	const file = (path: string) => ({ getVaultPath: () => path });
+	const pendingStatus = () => ({
+		unpublished: [file("New.md")],
+		changed: [file("Changed.md")],
+		published: [file("Synced.md")],
+		deleted: ["Removed.md"],
+		media: [],
+		arbitrary: [],
+	});
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it.each([
+		["no arguments", {}],
+		["an explicit force=false", { force: "false" }],
+	])(
+		"publishes every new and changed note in one batch given %s",
+		async (_label, data) => {
+			const publishBatch = vi.fn().mockResolvedValue({
+				success: true,
+				filesPublished: 2,
+				filesDeleted: 0,
+				commitSha: "abc",
+			});
+			const deleteBatch = vi.fn();
+			const { registered } = setup({
+				getPublishStatus: vi.fn().mockResolvedValue(pendingStatus()),
+				publishBatch,
+				deleteBatch,
+			} as unknown as Partial<Publisher>);
+
+			const output = await dispatch(registered, "quartz-syncer:publish", {
+				...data,
+				format: "json",
+			} as unknown as ObsidianCliData);
+
+			expect(JSON.parse(output)).toMatchObject({
+				success: true,
+				data: { filesPublished: 2, commitSha: "abc" },
+			});
+			expect(publishBatch).toHaveBeenCalledOnce();
+			expect(
+				(
+					publishBatch.mock.calls[0]?.[0] as Array<
+						ReturnType<typeof file>
+					>
+				).map((entry) => entry.getVaultPath()),
+			).toEqual(["New.md", "Changed.md"]);
+			expect(deleteBatch).not.toHaveBeenCalled();
+		},
+	);
+
+	it("lists the notes and publishes nothing with dry-run", async () => {
+		const publishBatch = vi.fn();
+		const { registered } = setup({
+			getPublishStatus: vi.fn().mockResolvedValue(pendingStatus()),
+			publishBatch,
+		} as unknown as Partial<Publisher>);
+
+		const output = await dispatch(registered, "quartz-syncer:publish", {
+			"dry-run": "true",
+			format: "json",
+		} as unknown as ObsidianCliData);
+
+		expect(JSON.parse(output)).toEqual({
+			success: true,
+			data: { files: ["New.md", "Changed.md"] },
+		});
+		expect(publishBatch).not.toHaveBeenCalled();
+	});
+
+	it("passes a message=true argument through as the commit message", async () => {
+		const publishBatch = vi
+			.fn()
+			.mockResolvedValue({ success: true, filesPublished: 2 });
+		const { registered } = setup({
+			getPublishStatus: vi.fn().mockResolvedValue(pendingStatus()),
+			publishBatch,
+		} as unknown as Partial<Publisher>);
+
+		await dispatch(registered, "quartz-syncer:publish", {
+			message: "true",
+		} as unknown as ObsidianCliData);
+
+		expect(publishBatch.mock.calls[0]?.[1]).toBe("true");
+	});
+
+	it("refuses when no destination resolves", async () => {
+		const { registered, getPublisher } = setup();
+		getPublisher.mockReturnValue(null as unknown as Publisher);
+
+		const output = await dispatch(registered, "quartz-syncer:publish", {
+			format: "json",
+		} as unknown as ObsidianCliData);
+
+		expect(JSON.parse(output)).toEqual({
+			success: false,
+			error: "Repository not configured",
+		});
+	});
+});

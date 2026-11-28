@@ -29,6 +29,7 @@ import {
 	resolvePublishTarget,
 } from "src/publisher/PublishTargetResolver";
 import { applyPublishFlagToActiveFile } from "src/publishFile/publishFlag";
+import { runPublishAllChangesCommand } from "src/commands/publishAllChanges";
 import { SyncerPageCompiler } from "src/compiler/SyncerPageCompiler";
 import { BackgroundEngine } from "src/services/BackgroundEngine";
 import { ProcessRunner } from "src/process/ProcessRunner";
@@ -180,6 +181,8 @@ export const DEFAULT_SETTINGS: QuartzSyncerSettings = {
 	allowLargeFullClone: false,
 	allowArbitraryFilePublishing: false,
 	arbitraryPublishPaths: [],
+	preselectChangedNotes: false,
+	confirmPublishAllChanges: true,
 
 	/** Developer settings */
 	autoPublishInterval: 0,
@@ -817,6 +820,14 @@ export default class QuartzSyncer extends Plugin {
 			name: "Manual setup",
 			callback: () => {
 				new ManualSetupModal(this.app, this).open();
+			},
+		});
+
+		this.addCommand({
+			id: "publish-all-changes",
+			name: "Publish all changes",
+			callback: () => {
+				void runPublishAllChangesCommand(this);
 			},
 		});
 

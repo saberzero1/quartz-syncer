@@ -94,6 +94,8 @@ obsidian quartz-syncer:publish dry-run format=json
 | `verbose` | Include the published paths in the output. |
 | `format` | Output format: `json` or `text` (default). |
 
+Without `action`, this is the CLI form of the `Quartz Syncer: Publish all changes` command: it publishes every new and changed note with its linked media, and deletes nothing. Publishing is not destructive, so it needs no `force` and, unlike the command, never asks for [[Confirm before publishing all changes|confirmation]].
+
 > [!WARNING] `action=arbitrary` does not publish your vault
 >
 > It publishes the specific files added under **Custom files** in the Publication Center's [[Usage Guide#Advanced tab|Advanced tab]], and requires [[Allow custom file publishing]] to be enabled. It is blocked on Quartz v4 repositories.

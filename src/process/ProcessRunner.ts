@@ -62,6 +62,7 @@ export type ProcessStartResult = {
 
 let childProcessCache: ChildProcessModule | null = null;
 let pendingProcess: ChildProcessHandle | null = null;
+let exclusiveLabel: string | null = null;
 let disabled = false;
 let errorTimestamps: number[] = [];
 let recoveryTimer: number | null = null;
@@ -113,6 +114,20 @@ function recordSuccess(): void {
 
 function isFatalExecError(error: ExecFileError): boolean {
 	return error.code === "ENOENT" || Boolean(error.signal);
+}
+
+function busyResult(): ProcessResult | null {
+	if (exclusiveLabel === null) return null;
+	return createErrorResult(
+		`${exclusiveLabel} is running. Try again when it has finished.`,
+		"Busy",
+	);
+}
+
+function releaseExclusive(config: ProcessConfig): void {
+	if (config.exclusive && exclusiveLabel === config.exclusive) {
+		exclusiveLabel = null;
+	}
 }
 
 function terminatePendingProcess(): void {
@@ -167,12 +182,24 @@ function attachLineListeners(
 
 export class ProcessRunner {
 	static shutdown(): void {
+		// Killing an exclusive command (an upgrade) mid-way does more harm
+		// than letting it finish without us.
+		if (exclusiveLabel !== null) {
+			pendingProcess = null;
+			return;
+		}
 		terminatePendingProcess();
 	}
 
 	static resetChildProcessCache(): void {
 		childProcessCache = null;
 		pendingProcess = null;
+		exclusiveLabel = null;
+	}
+
+	/** The exclusive command currently running, if any. */
+	get busyWith(): string | null {
+		return exclusiveLabel;
 	}
 
 	async run(config: ProcessConfig): Promise<ProcessResult> {
@@ -211,6 +238,8 @@ export class ProcessRunner {
 					? config.timeout
 					: 30000;
 
+		const busy = busyResult();
+		if (busy) return busy;
 		terminatePendingProcess();
 
 		return await new Promise((resolve) => {
@@ -239,6 +268,7 @@ export class ProcessRunner {
 			}
 
 			try {
+				if (config.exclusive) exclusiveLabel = config.exclusive;
 				pendingProcess = childProcess.execFile(
 					config.binary,
 					config.args,
@@ -251,6 +281,7 @@ export class ProcessRunner {
 					},
 					(error, stdout, stderr) => {
 						pendingProcess = null;
+						releaseExclusive(config);
 						if (config.signal) {
 							config.signal.removeEventListener(
 								"abort",
@@ -304,6 +335,7 @@ export class ProcessRunner {
 				};
 			} catch (error) {
 				pendingProcess = null;
+				releaseExclusive(config);
 				if (config.signal) {
 					config.signal.removeEventListener("abort", abortListener);
 				}
@@ -368,6 +400,8 @@ export class ProcessRunner {
 				: config.timeout && config.timeout > 0
 					? config.timeout
 					: 30000;
+		const busy = busyResult();
+		if (busy) return { process: null, result: Promise.resolve(busy) };
 		terminatePendingProcess();
 
 		const result = new Promise<ProcessResult>((resolve) => {
@@ -396,6 +430,7 @@ export class ProcessRunner {
 			}
 
 			try {
+				if (config.exclusive) exclusiveLabel = config.exclusive;
 				pendingProcess = childProcess.execFile(
 					config.binary,
 					config.args,
@@ -408,6 +443,7 @@ export class ProcessRunner {
 					},
 					(error, stdout, stderr) => {
 						pendingProcess = null;
+						releaseExclusive(config);
 						if (config.signal) {
 							config.signal.removeEventListener(
 								"abort",
@@ -461,6 +497,7 @@ export class ProcessRunner {
 				};
 			} catch (error) {
 				pendingProcess = null;
+				releaseExclusive(config);
 				if (config.signal) {
 					config.signal.removeEventListener("abort", abortListener);
 				}

@@ -8,7 +8,33 @@ Cache databases are now scoped per vault. Obsidian shares IndexedDB across an in
 
 As a result, the first publish after upgrading performs a one-time re-clone of the Quartz repository and a one-time recompile of published notes. Both happen lazily on first use rather than at startup, but large vaults and large repositories will notice the delay once. Databases from earlier versions are left in place so that downgrading still works.
 
+### Security
+- Notes protected with a `password` are now published with it, so Quartz's encrypted-pages plugin encrypts them. With "Include all properties" off (the default), `password` and `unlisted` were dropped, and a protected note was published unencrypted and listed. `password`, `unlisted` and `stealth` are now always published when set. Check any published note that has a `password`: earlier versions published its content in plain text, and it stays in the repository's history
+
+### Added
+- "Publish all changes" command: publishes every new and changed note, with its linked media, without opening the Publication Center. It asks first, showing the number of new notes, changed notes and linked media files; turn off "Confirm before publishing all changes" to publish directly. It never deletes, and refuses with the reason when no destination is configured (#139)
+- "Preselect new and changed notes" setting (off by default): the Publication Center opens with every new and changed note selected. Notes you unselect stay unselected across status refreshes (#139)
+- Operability facade action `pub.publishAllChanges` (requires `confirm: true`), running the same code as the command against a fresh status
+
 ### Fixed
+- An image in the vault named by `image` or `cover` (Obsidian Publish) or `socialImage`, as a wikilink, path or file name, is published with the note, and `socialImage` points at its published path. Before, the image was not uploaded and Quartz looked for it in `quartz/static/`. Needs `@quartz-community/og-image` with content-folder images (quartz-community/og-image#17) for the link preview to use it
+- Tables, `~~strikethrough~~`, task lists and footnotes are read as Markdown when publishing (remark-gfm), so wikilink alias pipes in table cells stay escaped. Published tables have their columns re-aligned, and a single `~` is published as `\~` so Quartz cannot read it as strikethrough
+- Wikilinks with an alias returned by a Dataview or Datacore query in a table cell, including tables in callouts, no longer split the cell (#151, #154)
+- A Dataview table query inside a callout is published as a table rather than as text
+- Dataview fields no longer swallow text across lines, are no longer read from frontmatter or code, and no longer leak into Obsidian's cached frontmatter (#152)
+- `$$`, `$&` and similar sequences in Dataview, Datacore and Fantasy Statblocks output are published as written
+- DataviewJS output containing a bare `%` is no longer published as the raw query
+- Notes without frontmatter are published with the compiled frontmatter (`publish: true` and, when enabled, dates), so Quartz no longer leaves them out of the site
+- Generated permalinks ("Use permalink") no longer include the `.md` extension, which moved pages to `…/note.md` on Quartz 5.1+
+- Media that a note links to (`[[report.pdf]]`, `[report](report.pdf)`), not only media it embeds, is published with the note, so the link is no longer broken
+- note-properties' per-note `quartz-properties` and `quartz-properties-collapse` overrides are always published
+- Cloning a Quartz site from Quartz Hub runs `npx quartz plugin install` after `npm install`, so the new site can build; before, its plugins (installed into the git-ignored `.quartz/`) were missing
+- Quartz Hub checks the installed Node.js against the site's `engines.node` (or Quartz 5.3's `>=22.22`), comparing the minor version too, and shows it on the Overview tab. Preview, build, upgrade, the CLI `quartz-build` and `upgrade` commands and cloning a site refuse to start on an older Node.js with a clear message instead of failing inside `npx quartz`
+- Another system command (such as Quartz Hub's binary detection, a second upgrade or the preview server) no longer kills a running Quartz upgrade or restore; it is refused until the upgrade finishes. The preview server is stopped before an upgrade or restore starts, and disabling the plugin leaves a running upgrade to finish
+- A Quartz upgrade is judged by the site, not by `npx quartz upgrade`'s exit code (it exits 0 when the pull fails or conflicts): Quartz Syncer compares the `package.json` version before and after, and reports merge conflicts (with the files and how to `git merge --abort`), a failed pull, and content left in `.quartz-cache/content-cache`, which Quartz Hub offers to restore with a new "Restore content" action. An upgrade no longer starts while a previous one's content stash or a merge is pending, since `quartz upgrade` would overwrite that stash
+- A Quartz upgrade started from Quartz Hub can no longer be cancelled half-way: the output window has no Cancel button, and closing it leaves the upgrade running and reports the outcome in a notice
+- Quartz upgrade, build, restore and `plugin install --latest` run without a time limit; upgrade and build were killed after 30 seconds, and an upgrade killed while it pulls leaves the site's `content` folder in `.quartz-cache/content-cache`
+- Quartz Hub's "Update" button (now "Upgrade") and the `upgrade` CLI command run `npx quartz upgrade`; they ran `npx quartz update`, which on Quartz 5.0 only updates plugins
 - Notes whose emphasis is nested in emphasis that can't be written with `_` (such as one opening on a line break) keep their formatting when published (remark-obsidian 2.2.6)
 - Compiling long notes with many tables or lists uses far less memory (remark-obsidian 2.2.6)
 - Publishing to Quartz v4 repositories is now explicitly supported; v5-only site management is refused with a clear message instead of failing confusingly

@@ -11,45 +11,6 @@ export interface PathRewriteRule {
 }
 
 /**
- * Generates a URL path from a file path.
- * If slugifyPath is true, it will slugify the path segments.
- * If slugifyPath is false, it will return the path as is without the file extension.
- *
- * @param filePath - The file path to generate the URL path from.
- * @param slugifyPath - Whether to slugify the path segments (default is true).
- * @returns The generated URL path.
- */
-function generateUrlPath(filePath: string, slugifyPath = true): string {
-	if (!filePath) {
-		return filePath;
-	}
-
-	const extensionLessPath = filePath.includes(".")
-		? filePath.substring(0, filePath.lastIndexOf("."))
-		: filePath;
-
-	if (!slugifyPath) {
-		return extensionLessPath + "/";
-	}
-
-	return (
-		extensionLessPath
-			.split("/")
-			.map((x) => slugifySegment(x))
-			.join("/") + "/"
-	);
-}
-
-function slugifySegment(value: string): string {
-	const normalized = value
-		.normalize("NFKD")
-		.replace(/[\u0300-\u036f]/g, "")
-		.replace(/[^A-Za-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "");
-	return normalized || value;
-}
-
-/**
  * Generates a SHA1 hash for a blob content.
  * The content is prefixed with the header "blob \{byteLength\}\0".
  *
@@ -115,7 +76,7 @@ function getSyncerPathForNote(
 	const { from, to } = rules;
 
 	if (vaultPath && vaultPath.startsWith(from)) {
-		const newPath = vaultPath.replace(from, to);
+		const newPath = vaultPath.replace(from, () => to);
 
 		// remote leading slash if to = ""
 		if (newPath.startsWith("/")) {
@@ -301,8 +262,13 @@ function cleanQueryResult(markdown: string): string {
 	// embeds render full notes (the frontmatter leaks into HTML output).
 	markdown = markdown.replace(/^---\n[\s\S]*?\n---\n?/, "");
 
-	// Replace URI escape characters with their actual characters
-	markdown = decodeURI(markdown);
+	// Replace URI escape characters with their actual characters. A `%` that does not start
+	// an escape (`50%`) makes decodeURI throw; keep the text as it is then.
+	try {
+		markdown = decodeURI(markdown);
+	} catch {
+		// Not URI-encoded.
+	}
 
 	// Rewrite tag links
 	markdown = markdown.replace(
@@ -394,7 +360,10 @@ function surroundWithCalloutBlock(input: string, depth: number = 1): string {
 
 	const calloutSymbol = "> ".repeat(depth);
 
-	return " " + tmp.join(`\n${calloutSymbol}`);
+	// The first line continues the callout line the query started on, which already has
+	// its `>` markers. No space is added before it: a table header indented past the
+	// delimiter row (`>  | a |` over `> | --- |`) is not a table in Obsidian.
+	return tmp.join(`\n${calloutSymbol}`);
 }
 
 /**
@@ -758,7 +727,6 @@ function mediaResolveConcurrency(): number {
 
 export {
 	generateBlobHash,
-	generateUrlPath,
 	wrapAround,
 	getRewriteRules,
 	getSyncerPathForNote,

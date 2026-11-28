@@ -27,6 +27,10 @@ export class TreeState {
 	private fileCategories = new Map<string, PublishCategory>();
 	private knownFiles = new Set<string>();
 	private autoSelectedMedia = new Set<string>();
+	/** Notes selected by `applyPreselection`, not by the user. */
+	private preselected = new Set<string>();
+	/** Preselected notes the user unselected; never preselected again. */
+	private preselectDeclined = new Set<string>();
 
 	setEntries(entries: TreeEntry[]): void {
 		this.categoryFiles = new Map<SelectableCategory, Set<string>>([
@@ -183,6 +187,51 @@ export class TreeState {
 	deselectAll(): void {
 		this.selectedFiles.clear();
 		this.autoSelectedMedia.clear();
+	}
+
+	/**
+	 * Select every pending (new or changed) note, with its linked media.
+	 *
+	 * Safe to call again after each status load. A note it selected that the
+	 * user has since unselected is never reselected, and one that is no longer
+	 * pending (published, or a dynamic note resolved as unchanged) is
+	 * unselected again unless the user selected it themselves. Returns whether
+	 * the selection changed.
+	 */
+	applyPreselection(pendingPaths: Iterable<string>): boolean {
+		const pending = new Set(pendingPaths);
+		let changed = false;
+
+		for (const path of this.preselected) {
+			if (!this.selectedFiles.has(path)) {
+				this.preselected.delete(path);
+				this.preselectDeclined.add(path);
+			}
+		}
+
+		for (const path of this.preselected) {
+			if (pending.has(path)) continue;
+			this.preselected.delete(path);
+			this.selectedFiles.delete(path);
+			this.autoDeselectLinkedMedia(path);
+			changed = true;
+		}
+
+		for (const path of pending) {
+			if (
+				this.selectedFiles.has(path) ||
+				this.preselectDeclined.has(path) ||
+				(this.knownFiles.size > 0 && !this.knownFiles.has(path))
+			) {
+				continue;
+			}
+			this.selectedFiles.add(path);
+			this.preselected.add(path);
+			this.autoSelectLinkedMedia(path);
+			changed = true;
+		}
+
+		return changed;
 	}
 
 	getSelectedFiles(): string[] {

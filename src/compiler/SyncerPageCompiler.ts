@@ -1,4 +1,4 @@
-import { App, MetadataCache, Vault, getLinkpath } from "obsidian";
+import { App, MetadataCache, TFile, Vault, getLinkpath } from "obsidian";
 import QuartzSyncerSettings from "src/models/settings";
 import { escapeRegExp, stripVaultPath, vaultScope } from "src/utils/utils";
 import { ASSET_EXTENSIONS } from "src/utils/mediaTypes";
@@ -10,6 +10,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkStringify from "remark-stringify";
 import remarkFrontmatter from "remark-frontmatter";
+import remarkGfm from "remark-gfm";
 import remarkObsidian, {
 	collectEmbedPaths,
 } from "@quartz-community/remark-obsidian";
@@ -23,7 +24,9 @@ import type { Root, Link, Image } from "mdast";
 const REMARK_OBSIDIAN_OPTIONS = { keepComments: false } as const;
 import { visit } from "unist-util-visit";
 import { PublishFile } from "src/publishFile/PublishFile";
+import { resolveSocialImage } from "src/compiler/frontmatterImage";
 import { PluginCompiler } from "src/compiler/PluginCompiler";
+import { escapeTableWikilinks } from "src/compiler/tableRows";
 import { DataStore } from "src/cache/DataStore";
 import {
 	getPerfMetrics,
@@ -235,9 +238,11 @@ export class SyncerPageCompiler {
 	 * and strips vault path prefix from link/image URLs.
 	 */
 	private parseForEmbedScan(text: string): Root {
+		// Same plugins as astTransform, so both read a note identically.
 		return unified()
 			.use(remarkParse)
 			.use(remarkFrontmatter, ["yaml"])
+			.use(remarkGfm)
 			.use(remarkObsidian, REMARK_OBSIDIAN_OPTIONS)
 			.parse(text);
 	}
@@ -246,9 +251,15 @@ export class SyncerPageCompiler {
 		const vaultPath = this.settings.vaultPath;
 		const hasVaultPath = vaultScope(vaultPath) !== "";
 
+		// remark-obsidian's `legacy` preset parses GFM (tables, `~~strikethrough~~`, task lists,
+		// footnotes) itself, but remark-stringify writes those nodes back only with the GFM
+		// handlers remark-gfm registers; without it a note with a table fails with "Cannot
+		// handle unknown node `table`". It goes before remark-obsidian, as that package
+		// documents, so remark-obsidian's own handlers win where both define one.
 		const processor = unified()
 			.use(remarkParse)
 			.use(remarkFrontmatter, ["yaml"])
+			.use(remarkGfm)
 			.use(remarkObsidian, REMARK_OBSIDIAN_OPTIONS)
 			.use(remarkStringify, {
 				bullet: "-",
@@ -296,13 +307,19 @@ export class SyncerPageCompiler {
 
 	/**
 	 * Converts the front matter of the file to a string.
-	 * It replaces the front matter in the text with the compiled front matter from the file.
+	 * It replaces the front matter in the text with the compiled front matter from the file,
+	 * or prepends it to a note that has none: Quartz drops a page without `publish: true`
+	 * (ExplicitPublish), and the compiled front matter also carries titles and dates.
 	 *
 	 * @param file - The file to compile the front matter for.
 	 * @returns A function that takes the text to compile and returns the compiled text.
 	 */
 	convertFrontMatter: TCompilerStep = (file) => (text) => {
 		const compiledFrontmatter = file.getCompiledFrontmatter(text);
+
+		if (!new RegExp(FRONTMATTER_REGEX.source).test(text)) {
+			return compiledFrontmatter + text;
+		}
 
 		return text.replace(FRONTMATTER_REGEX, () => compiledFrontmatter);
 	};
@@ -333,17 +350,40 @@ export class SyncerPageCompiler {
 	private static readonly ASSET_EXTENSIONS = ASSET_EXTENSIONS;
 
 	/**
-	 * Escape unescaped pipes inside wikilinks on table rows so that
-	 * Quartz does not misinterpret them as cell separators.
+	 * Escape unescaped pipes inside wikilinks on table rows (including rows
+	 * in blockquotes and callouts) so that Quartz does not misinterpret them
+	 * as cell separators.
 	 */
 	static escapeTableWikilinks(text: string): string {
-		return text.replace(/^(\|.*)/gm, (line) =>
-			line.replace(/(!?\[\[[^\]]*?)(?<!\\)\|([^\]]*?\]\])/g, "$1\\|$2"),
-		);
+		return escapeTableWikilinks(text);
 	}
 
 	/**
-	 * Extracts blob links from the file using CachedMetadata.embeds.
+	 * Resolves a link or embed target to a vault file Syncer publishes as media.
+	 *
+	 * @param link - The link's target, as Obsidian's metadata cache records it.
+	 * @param sourcePath - The path of the note holding the link.
+	 * @returns The linked asset, or null for notes, missing files and other file types.
+	 */
+	private resolveAsset(link: string, sourcePath: string): TFile | null {
+		try {
+			const linkedFile = this.metadataCache.getFirstLinkpathDest(
+				getLinkpath(link),
+				sourcePath,
+			);
+
+			return linkedFile &&
+				SyncerPageCompiler.ASSET_EXTENSIONS.has(linkedFile.extension)
+				? linkedFile
+				: null;
+		} catch {
+			return null;
+		}
+	}
+
+	/**
+	 * Extracts blob links from the file using CachedMetadata.embeds, and the
+	 * plain links (`[[report.pdf]]`, `[report](report.pdf)`) that point at media.
 	 * For canvas files, parses JSON nodes directly. For all other files,
 	 * iterates over the metadata cache's embed entries and resolves each
 	 * to a vault file, filtering by asset extension.
@@ -425,31 +465,29 @@ export class SyncerPageCompiler {
 			return assets;
 		}
 
-		if (!cache?.embeds) return assets;
+		for (const reference of [
+			...(cache?.embeds ?? []),
+			...(cache?.links ?? []),
+		]) {
+			// getLinkpath drops an anchor (![[img.webp#right]], [[doc.pdf#page=2]]).
+			const linkedFile = this.resolveAsset(
+				reference.link,
+				file.getPath(),
+			);
 
-		for (const embed of cache.embeds) {
-			try {
-				// embed.link already has anchors stripped by Obsidian's parser
-				// (e.g. ![[img.webp#right]] → embed.link = "img.webp")
-				const linkedFile = this.metadataCache.getFirstLinkpathDest(
-					getLinkpath(embed.link),
-					file.getPath(),
-				);
-
-				if (!linkedFile) continue;
-
-				if (
-					!SyncerPageCompiler.ASSET_EXTENSIONS.has(
-						linkedFile.extension,
-					)
-				) {
-					continue;
-				}
-
+			if (linkedFile && !assets.includes(linkedFile.path)) {
 				assets.push(linkedFile.path);
-			} catch {
-				continue;
 			}
+		}
+
+		const socialImage = resolveSocialImage(
+			this.metadataCache,
+			cache?.frontmatter,
+			file.getPath(),
+		);
+
+		if (socialImage && !assets.includes(socialImage.path)) {
+			assets.push(socialImage.path);
 		}
 
 		return assets;
@@ -463,13 +501,28 @@ export class SyncerPageCompiler {
 
 			const cache = this.metadataCache.getCache(filePath);
 
-			if (!cache?.embeds) {
+			// The image a `socialImage`, `image` or `cover` property names; the
+			// compiled frontmatter already points at its published path.
+			const socialImage = resolveSocialImage(
+				this.metadataCache,
+				cache?.frontmatter,
+				filePath,
+			);
+
+			if (socialImage) {
+				assets.push({
+					path: socialImage.path,
+					vaultPath: socialImage.path,
+				});
+			}
+
+			if (!cache?.embeds && !cache?.links) {
 				return [this.stripVaultPathFromLinks(text), assets];
 			}
 
 			let blobText = text;
 
-			for (const embed of cache.embeds) {
+			for (const embed of cache.embeds ?? []) {
 				try {
 					const linkedFile = this.metadataCache.getFirstLinkpathDest(
 						getLinkpath(embed.link),
@@ -497,10 +550,16 @@ export class SyncerPageCompiler {
 							filePath,
 						)?.path ?? blobLinkText;
 
-					assets.push({
-						path: blobFullPath,
-						vaultPath: linkedFile.path,
-					});
+					if (
+						!assets.some(
+							(asset) => asset.vaultPath === linkedFile.path,
+						)
+					) {
+						assets.push({
+							path: blobFullPath,
+							vaultPath: linkedFile.path,
+						});
+					}
 
 					const isWikilink = embed.original.startsWith("![[");
 					let replacement: string;
@@ -559,6 +618,7 @@ export class SyncerPageCompiler {
 						"$1\\|$2",
 					);
 
+					// The replacer is a function so `$` in a file name is kept as is.
 					// Single .replace() is correct here — Obsidian's cache.embeds
 					// is position-unique (EmbedCache has position: Pos), so the
 					// loop iterates each occurrence individually. Each .replace()
@@ -566,16 +626,32 @@ export class SyncerPageCompiler {
 					if (blobText.includes(embed.original)) {
 						blobText = blobText.replace(
 							embed.original,
-							replacement,
+							() => replacement,
 						);
 					} else if (blobText.includes(escapedOriginal)) {
 						blobText = blobText.replace(
 							escapedOriginal,
-							replacement,
+							() => replacement,
 						);
 					}
 				} catch {
 					continue;
+				}
+			}
+
+			// A plain link to media (`[[report.pdf]]`) is not rewritten, as links
+			// to notes are not, but its target is published so the link resolves.
+			for (const link of cache.links ?? []) {
+				const linkedFile = this.resolveAsset(link.link, filePath);
+
+				if (
+					linkedFile &&
+					!assets.some((asset) => asset.vaultPath === linkedFile.path)
+				) {
+					assets.push({
+						path: linkedFile.path,
+						vaultPath: linkedFile.path,
+					});
 				}
 			}
 
