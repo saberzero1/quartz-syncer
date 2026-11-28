@@ -1132,17 +1132,10 @@ describe("Publisher", () => {
 						{ link: source.path, original: `[[${source.path}]]` },
 					],
 				} as ReturnType<typeof app.metadataCache.getCache>);
-				// The second lookup fails for markdown: retain the known source,
-				// while preserving the old blobLinkText destination and rewriting.
 				vi.spyOn(
 					app.metadataCache,
 					"getFirstLinkpathDest",
-				).mockImplementation((link) =>
-					type === "markdown" && link === source.path ? null : source,
-				);
-				vi.spyOn(app.metadataCache, "fileToLinktext").mockReturnValue(
-					"rewritten/photo.png",
-				);
+				).mockReturnValue(source);
 				const file = new PublishFile({
 					file: {
 						path,
@@ -1158,15 +1151,13 @@ describe("Publisher", () => {
 				});
 				const compiled = await compiler.generateMarkdown(file);
 				expect(app.vault.readBinary).not.toHaveBeenCalled();
-				const destination =
-					type === "markdown" ? "rewritten/photo.png" : source.path;
 				expect(compiled[1].blobs).toEqual([
-					{ path: destination, vaultPath: source.path },
+					{ path: source.path, vaultPath: source.path },
 				]);
 				if (type === "markdown") {
 					// The note has no frontmatter, so the compiled one is prepended.
 					expect(compiled[0]).toMatch(
-						/^---\npublish: true\n[\s\S]*---\n\n!\[\[rewritten\/photo\.png#center\|300\]\]\n$/,
+						/^---\npublish: true\n[\s\S]*---\n!\[\[images\/photo\.png#center\|300\]\]$/,
 					);
 				} else {
 					expect(compiled[0]).toBe(raw);
@@ -1183,13 +1174,7 @@ describe("Publisher", () => {
 						content: compiled[0],
 						encoding: "utf-8",
 					},
-					{
-						...assetChange,
-						path:
-							type === "markdown"
-								? "site/rewritten/photo.png"
-								: assetChange.path,
-					},
+					assetChange,
 				]);
 			},
 		);
@@ -1630,6 +1615,137 @@ describe("Publisher", () => {
 		expect(readOrder).toBeLessThan(
 			mockQueue.resume.mock.invocationCallOrder[0]!,
 		);
+	});
+
+	it("cleanOrphanedMedia keeps linked media under a vault root folder", async () => {
+		const app = new App();
+		const settings = makeSettings({ useCache: true, vaultPath: "Blog/" });
+		const plugin = makePlugin(settings);
+		const gitBackend = makeGitBackend({
+			readTree: vi.fn().mockResolvedValue([
+				{ path: "content/images/linked.png", type: "blob", sha: "1" },
+				{ path: "content/images/orphan.png", type: "blob", sha: "2" },
+			]),
+		});
+		const compiler = {
+			generateMarkdown: vi
+				.fn()
+				.mockResolvedValue(["text", { blobs: [] }]),
+		} as unknown as SyncerPageCompiler;
+		const dataStore = {
+			dropFile: vi.fn(),
+			loadStatusMetadata: vi.fn().mockResolvedValue(
+				new Map([
+					[
+						"Blog/notes/a.md",
+						{
+							localHash: null,
+							mediaLinks: ["Blog/images/linked.png"],
+							dynamicSources: [],
+						},
+					],
+				]),
+			),
+		} as unknown as DataStore;
+
+		const metadataStub = app.metadataCache as typeof app.metadataCache & {
+			getCache?: (path: string) => {
+				frontmatter: Record<string, unknown>;
+			};
+		};
+		metadataStub.getCache = vi
+			.fn()
+			.mockReturnValue({ frontmatter: { publish: true } });
+
+		const vaultStub = app.vault as typeof app.vault & {
+			getFiles?: () => Array<{
+				path: string;
+				name: string;
+				extension: string;
+				stat: { mtime: number };
+			}>;
+		};
+		vaultStub.getFiles = vi.fn().mockReturnValue([
+			{
+				path: "Blog/notes/a.md",
+				name: "a.md",
+				extension: "md",
+				stat: { mtime: 1000 },
+			},
+		]);
+		app.vault.getMarkdownFiles = vi
+			.fn()
+			.mockReturnValue(vaultStub.getFiles());
+		app.vault.getFileByPath = vi.fn(
+			(path: string) =>
+				(vaultStub
+					.getFiles()
+					.find((file) => file.path === path) as TFile) ?? null,
+		);
+		app.metadataCache.getFileCache = vi
+			.fn()
+			.mockReturnValue({ frontmatter: { publish: true } });
+
+		vi.mocked(resolveLinkedMedia).mockResolvedValue(
+			new Set(["images/linked.png"]),
+		);
+
+		const backend = new RemotePublishBackend(gitBackend, "main");
+		const publisher = new Publisher(
+			app,
+			plugin,
+			backend,
+			compiler,
+			dataStore,
+		);
+
+		const result = await publisher.cleanOrphanedMedia();
+
+		expect(gitBackend.deleteFiles).toHaveBeenCalledWith(
+			"main",
+			"Cleaned orphaned media",
+			["content/images/orphan.png"],
+		);
+		expect(dataStore.dropFile).toHaveBeenCalledWith("images/orphan.png");
+		expect(result).toEqual({
+			success: true,
+			commitSha: "abc",
+			filesPublished: 0,
+			filesDeleted: 1,
+		});
+	});
+
+	it("deleteBatch does not strip the vault root folder twice", async () => {
+		const app = new App();
+		const settings = makeSettings({ vaultPath: "content/" });
+		const plugin = makePlugin(settings);
+		const gitBackend = makeGitBackend();
+		const compiler = {
+			extractBlobLinks: async () => [],
+		} as unknown as SyncerPageCompiler;
+		const dataStore = {
+			dropFile: vi.fn(),
+		} as unknown as DataStore;
+
+		const backend = new RemotePublishBackend(gitBackend, "main");
+		const publisher = new Publisher(
+			app,
+			plugin,
+			backend,
+			compiler,
+			dataStore,
+		);
+
+		// A stray `content/content/x.md`, left by publishing with root `/`,
+		// is listed as `content/x.md` once the root is `content/`.
+		await publisher.deleteBatch(["content/x.md"]);
+
+		expect(gitBackend.deleteFiles).toHaveBeenCalledWith(
+			"main",
+			"Delete notes",
+			["content/content/x.md"],
+		);
+		expect(dataStore.dropFile).toHaveBeenCalledWith("content/content/x.md");
 	});
 
 	it("cleanOrphanedMedia deletes only unlinked media files in content folder", async () => {
@@ -2529,7 +2645,7 @@ describe("Publisher", () => {
 			app.vault.cachedRead = vi
 				.fn()
 				.mockResolvedValue(
-					"```dataview\nLIST\n```\n\n![[images/query-output.png]]\n",
+					"![[images/source.png]]\n\n```dataview\nLIST\n```\n\n![[images/query-output.png]]\n",
 				);
 			app.metadataCache.getCache = vi.fn().mockReturnValue({
 				frontmatter: { publish: true },

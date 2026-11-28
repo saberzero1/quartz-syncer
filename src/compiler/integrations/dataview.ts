@@ -6,13 +6,7 @@ import {
 	CompileContext,
 	IntegrationCompileResult,
 } from "./types";
-import {
-	escapeRegExp,
-	cleanQueryResult,
-	renderPromise,
-	surroundWithCalloutBlock,
-	sanitizeQuery,
-} from "src/utils/utils";
+import { escapeRegExp, cleanQueryResult, renderPromise } from "src/utils/utils";
 import {
 	type DataviewApi,
 	getEffectiveDataviewSyntax,
@@ -144,22 +138,17 @@ export const DataviewIntegration: PluginIntegration = {
 		const filePath = context.file.getPath();
 		const query = match.captures[0] ?? "";
 		if (!query) return { text: match.fullMatch, successful: false };
-		const { isInsideCalloutDepth, finalQuery } = sanitizeQuery(query);
+		// PluginCompiler has removed a callout's `>` markers from the query
+		// and puts them back on the output.
+		const finalQuery = query;
 
 		try {
 			switch (match.descriptor.id) {
 				case "dv-block": {
-					let markdown = await dvApi.tryQueryMarkdown(
+					const markdown = await dvApi.tryQueryMarkdown(
 						finalQuery,
 						filePath,
 					);
-
-					if (isInsideCalloutDepth > 0) {
-						markdown = surroundWithCalloutBlock(
-							markdown,
-							isInsideCalloutDepth,
-						);
-					}
 
 					return { text: markdown, successful: true };
 				}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App, Events, Platform, TFile } from "obsidian";
+import { App, Events, Platform, TFile, notices, resetNotices } from "obsidian";
 import { BackgroundEngine } from "src/services/BackgroundEngine";
 import { PathMapper } from "src/git/PathMapper";
 import type { TreeEntry } from "src/git/types";
@@ -245,7 +245,7 @@ describe("BackgroundEngine", () => {
 		vi.useRealTimers();
 	});
 
-	it("auto-publish publishes and deletes in one run", async () => {
+	it("auto-publish publishes pending notes and never deletes", async () => {
 		vi.useFakeTimers();
 		const app = createApp();
 		const publisher = createPublisherStub({
@@ -267,10 +267,86 @@ describe("BackgroundEngine", () => {
 			["notes/a.md", "notes/b.md"],
 			"Auto-published via Quartz Syncer",
 		);
-		expect(publisher.deleteBatch).toHaveBeenCalledWith(
-			["notes/c.md"],
-			"Auto-deleted via Quartz Syncer",
-		);
+		expect(publisher.deleteBatch).not.toHaveBeenCalled();
+		vi.useRealTimers();
+	});
+
+	it("tells the user once when auto-publish keeps failing, and again after a success", async () => {
+		vi.useFakeTimers();
+		resetNotices();
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const app = createApp();
+		const publishBatch = vi.fn().mockResolvedValue({
+			success: false,
+			filesPublished: 0,
+			error: "Authentication failed (401)",
+		});
+		const publisher = createPublisherStub({
+			getPublishStatus: vi.fn().mockResolvedValue({
+				unpublished: ["notes/a.md"],
+				changed: [],
+				published: [],
+				deleted: [],
+			}),
+			publishBatch,
+		});
+		const plugin = createAutoPublishPluginStub();
+		plugin.getPublisher = () => publisher;
+		const engine = new BackgroundEngine(app, plugin);
+
+		engine.startAutoPublish(1);
+		await vi.advanceTimersByTimeAsync(60_000);
+		await vi.advanceTimersByTimeAsync(60_000);
+		await vi.advanceTimersByTimeAsync(60_000);
+
+		expect(publishBatch.mock.calls.length).toBeGreaterThanOrEqual(2);
+		expect(notices).toEqual([
+			"Quartz Syncer: auto-publish failed. Authentication failed (401)",
+		]);
+
+		publishBatch.mockResolvedValue({ success: true, filesPublished: 1 });
+		await vi.advanceTimersByTimeAsync(60_000);
+		publishBatch.mockResolvedValue({
+			success: false,
+			filesPublished: 0,
+			error: "Authentication failed (401)",
+		});
+		await vi.advanceTimersByTimeAsync(60_000);
+
+		expect(notices).toHaveLength(2);
+		engine.stopAutoPublish();
+		vi.useRealTimers();
+	});
+
+	it("reports notes that auto-publish skipped", async () => {
+		vi.useFakeTimers();
+		resetNotices();
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const app = createApp();
+		const publisher = createPublisherStub({
+			getPublishStatus: vi.fn().mockResolvedValue({
+				unpublished: ["notes/a.md"],
+				changed: [],
+				published: [],
+				deleted: [],
+			}),
+			publishBatch: vi.fn().mockResolvedValue({
+				success: true,
+				filesPublished: 0,
+				failures: [{ vaultPath: "notes/a.md", error: "Asset missing" }],
+			}),
+		});
+		const plugin = createAutoPublishPluginStub();
+		plugin.getPublisher = () => publisher;
+		const engine = new BackgroundEngine(app, plugin);
+
+		engine.startAutoPublish(1);
+		await vi.advanceTimersByTimeAsync(60_000);
+
+		expect(notices).toEqual([
+			'Quartz Syncer: auto-publish failed. 1 note was skipped, starting with "notes/a.md": Asset missing',
+		]);
+		engine.stopAutoPublish();
 		vi.useRealTimers();
 	});
 

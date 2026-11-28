@@ -11,6 +11,7 @@ Cache databases are now scoped per vault. Obsidian shares IndexedDB across an in
 As a result, the first publish after upgrading performs a one-time re-clone of the Quartz repository and a one-time recompile of published notes. Both happen lazily on first use rather than at startup, but large vaults and large repositories will notice the delay once. Databases from earlier versions are left in place so that downgrading still works.
 
 ### Security
+- Images and files that a note mentions only inside a `%%comment%%` are no longer uploaded with it. The comment itself was removed from the published note, but Obsidian lists the embeds and links inside comments, and Syncer uploaded their files to the repository, where anyone with access to it (or a public site, at its path) could see them. Check your repository for files you only referenced in comments
 - Notes protected with a `password` are now published with it, so Quartz's encrypted-pages plugin encrypts them. With "Include all properties" off (the default), `password` and `unlisted` were dropped, and a protected note was published unencrypted and listed. `password`, `unlisted` and `stealth` are now always published when set. Check any published note that has a `password`: earlier versions published its content in plain text, and it stays in the repository's history
 
 ### Added
@@ -18,11 +19,26 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 - "Preselect new and changed notes" setting (off by default): the Publication Center opens with every new and changed note selected. Notes you unselect stay unselected across status refreshes (#139)
 - Operability facade action `pub.publishAllChanges` (requires `confirm: true`), running the same code as the command against a fresh status
 
+### Changed
+- Auto-publish no longer deletes notes from the site, as the documentation already said. A note only counts as deleted because it is on the site but not publishable on this device right now, which a half-typed vault root folder, a changed publish key or notes Obsidian Sync has not delivered yet also cause, and auto-publish then removed those pages unseen. Delete from the Publication Center or with `sync force`
+
 ### Fixed
 - With Obsidian Sync syncing plugin settings, one device no longer overwrites another's local repository path, publish destination, system-command permission or intervals. Those settings are kept per device, outside the synced `data.json` (#136)
 - Settings changed on another device and delivered by Obsidian Sync take effect without restarting Obsidian, and starting Obsidian no longer rewrites `data.json` when nothing changed, so a device starting with an older copy no longer pushes it over the newer one (#136)
+- Query output stays inside the callout, blockquote or list item its query is written in, for every integration: DataviewJS, Datacore, Fantasy Statblocks and Auto Card Link as well as Dataview, and in list items and callouts inside list items as well as callouts. Before, a list query's results after the first fell out of the list item, a query in a callout inside a list item was published as its code, and card links and statblocks in a callout got the callout's `>` markers in their YAML
+- "Allow large full clones" now applies to publishing and the Publication Center, not only to the connection test and the CLI. With it on, publishing kept refusing a large repository on a Git server that cannot do partial clones
+- Auto-publish failures are shown. A rejected push, an expired token, notes it had to skip or a failed orphan cleanup were only logged, so auto-publish could fail on every run unnoticed. Each distinct problem is shown once, and again if it comes back after a successful publish
+- With a vault root folder set, media that notes link to is no longer listed as orphaned. "Automatically clean orphaned media" deleted it from small sites, and the Publication Center listed it as unlinked and did not select it with its notes
+- With a vault root folder set, deleting a note whose path starts with the folder's name (a stray `content/content/x.md` under root `content/`) deletes that file rather than `content/x.md`, and its diff compares against the right file
+- An unnormalised vault root folder setting (`Blog` or `/Blog/` from older versions) no longer publishes media outside its folder, nor strips a `Blog` prefix off `Blog-old/`
+- Fantasy Statblocks statblocks are published rendered again, not as their code block (#149). Since 2.0.0, Syncer looked for the plugin under the wrong ID and never saw it as enabled
 - An image in the vault named by `image` or `cover` (Obsidian Publish) or `socialImage`, as a wikilink, path or file name, is published with the note, and `socialImage` points at its published path. Before, the image was not uploaded and Quartz looked for it in `quartz/static/`. Needs `@quartz-community/og-image` with content-folder images (quartz-community/og-image#17) for the link preview to use it
-- Tables, `~~strikethrough~~`, task lists and footnotes are read as Markdown when publishing (remark-gfm), so wikilink alias pipes in table cells stay escaped. Published tables have their columns re-aligned, and a single `~` is published as `\~` so Quartz cannot read it as strikethrough
+- Notes are published as written. Syncer no longer parses a note and writes it back out, which reformatted it and broke some of it: `2*3*4` and `snake_case` words became broken emphasis, hard line breaks (two trailing spaces, or `\`) were dropped, tables were re-aligned, and code blocks were changed (`\[^…]` lost its backslash, `|` in a table row gained one). Only what has to change is edited, in place: frontmatter, query output, comments, embed paths and vault root folder prefixes. A single `~` is still published as `\~`, so Quartz v4 does not read `H~2~O` as strikethrough. The first publish after upgrading changes most published notes once
+- An embed inside a code block is no longer rewritten instead of the real embed after it
+- A Markdown image whose path has spaces (`![](My%20Image.png)`) is published as an image, not as text
+- A Dataview, Datacore, statblock or card-link query shown inside a code block, or inside a `%%comment%%`, is no longer run and replaced; an identical query after it is replaced instead
+- Frontmatter in notes with Windows (CRLF) line endings is replaced rather than published twice, and a `---` block after leading blank lines is no longer taken for frontmatter, as in Obsidian
+- Links and images that query output renders are published and rewritten like the note's own
 - Wikilinks with an alias returned by a Dataview or Datacore query in a table cell, including tables in callouts, no longer split the cell (#151, #154)
 - A Dataview table query inside a callout is published as a table rather than as text
 - Dataview fields no longer swallow text across lines, are no longer read from frontmatter or code, and no longer leak into Obsidian's cached frontmatter (#152)

@@ -19,17 +19,10 @@ const datacoreMocks = vi.hoisted(() => {
 	let pluginEnabled = true;
 	const renderPromise = vi.fn().mockResolvedValue(undefined);
 	const sanitizeHTMLToString = vi.fn().mockReturnValue("compiled result");
-	const surroundWithCalloutBlock = vi.fn((value: string) => value);
-	const sanitizeQuery = (query: string) => ({
-		isInsideCalloutDepth: 0,
-		finalQuery: query,
-	});
 	const isPluginEnabled = vi.fn(() => pluginEnabled);
 	return {
 		renderPromise,
 		sanitizeHTMLToString,
-		surroundWithCalloutBlock,
-		sanitizeQuery,
 		isPluginEnabled,
 		setPluginEnabled: (value: boolean) => {
 			pluginEnabled = value;
@@ -41,8 +34,6 @@ vi.mock("src/utils/utils", () => ({
 	isPluginEnabled: datacoreMocks.isPluginEnabled,
 	renderPromise: datacoreMocks.renderPromise,
 	sanitizeHTMLToString: datacoreMocks.sanitizeHTMLToString,
-	surroundWithCalloutBlock: datacoreMocks.surroundWithCalloutBlock,
-	sanitizeQuery: datacoreMocks.sanitizeQuery,
 }));
 
 const makeApi = (): DatacoreApi => ({

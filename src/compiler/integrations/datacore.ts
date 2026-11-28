@@ -10,8 +10,6 @@ import {
 	isPluginEnabled,
 	renderPromise,
 	sanitizeHTMLToString,
-	surroundWithCalloutBlock,
-	sanitizeQuery,
 } from "src/utils/utils";
 import { type DatacoreApi } from "src/compiler/integrations/apis/datacore";
 
@@ -595,7 +593,9 @@ export const DatacoreIntegration: PluginIntegration = {
 		const filePath = context.file.getPath();
 		const query = match.captures[0] ?? "";
 		if (!query) return { text: match.fullMatch, successful: false };
-		const { isInsideCalloutDepth, finalQuery } = sanitizeQuery(query);
+		// PluginCompiler has removed a callout's `>` markers from the query
+		// and puts them back on the output.
+		const finalQuery = query;
 		const serializer = new XMLSerializer();
 
 		try {
@@ -635,16 +635,6 @@ export const DatacoreIntegration: PluginIntegration = {
 			}
 
 			const result = sanitizeHTMLToString(queryResult, serializer);
-
-			if (isInsideCalloutDepth > 0) {
-				return {
-					text: surroundWithCalloutBlock(
-						result,
-						isInsideCalloutDepth,
-					),
-					successful: true,
-				};
-			}
 
 			return { text: result, successful: true };
 		} catch (error) {

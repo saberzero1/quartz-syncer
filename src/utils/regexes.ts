@@ -1,5 +1,7 @@
-// The body is optional, so an empty block (`---\n---`) is frontmatter too.
-export const FRONTMATTER_REGEX = /^\s*?---\n(?:([\s\S]*?)\n)?---/g;
+// The body is optional, so an empty block (`---\n---`) is frontmatter too. As in
+// Obsidian, it starts on the first line, and lines may end in CRLF: with `\n`
+// only, a Windows note kept its frontmatter and got the compiled one on top.
+export const FRONTMATTER_REGEX = /^---\r?\n(?:([\s\S]*?)\r?\n)?---(?=\r?\n|$)/g;
 
 export const BLOCKREF_REGEX = /(\^\w+(\n|$))/g;
 
