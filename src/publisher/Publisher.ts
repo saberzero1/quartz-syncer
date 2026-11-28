@@ -33,12 +33,15 @@ import {
 	flattenLinkedMedia,
 	resolveLinkedMedia,
 	resolveLinkedMediaByFile,
+	toSiteMediaLinks,
 } from "src/publisher/MediaLinkResolver";
 import type { CompilationQueue } from "src/services/CompilationQueue";
 import {
 	batchParallel,
 	generateBlobHash,
+	joinVaultPath,
 	mediaResolveConcurrency,
+	stripVaultPath,
 } from "src/utils/utils";
 import { V4_ARBITRARY_PUBLISH_BLOCKED } from "src/quartz/QuartzCompatibility";
 import {
@@ -383,9 +386,15 @@ export class Publisher {
 			});
 
 			// Orphan detection and callers share the same cache-aware links.
-			const mediaLinks = settings.useCache
-				? await this.resolveMediaLinksIncremental(candidates, metadata)
-				: await resolveLinkedMediaByFile(candidates);
+			const mediaLinks = toSiteMediaLinks(
+				settings.useCache
+					? await this.resolveMediaLinksIncremental(
+							candidates,
+							metadata,
+						)
+					: await resolveLinkedMediaByFile(candidates),
+				settings.vaultPath,
+			);
 			const linkedMedia = flattenLinkedMedia(mediaLinks);
 
 			const { deleted, media } = classifyRemoteOnly(
@@ -419,9 +428,10 @@ export class Publisher {
 
 	async getRemoteFileContent(vaultPath: string): Promise<string | null> {
 		try {
-			const repoPath = this.pathMapper.toRepoPath(
-				this.toVaultRelativePath(vaultPath),
-			);
+			// `vaultPath` is already relative to the vault root folder, as the
+			// publish status lists it. Stripping the folder again resolved
+			// `content/x.md` under root `content/` to the wrong file.
+			const repoPath = this.pathMapper.toRepoPath(vaultPath);
 			const tree = await this.backend.getCachedTree(
 				this.plugin.settings.gitBranch,
 			);
@@ -778,9 +788,11 @@ export class Publisher {
 	): Promise<PublishResult> {
 		this.eventSink?.emit("delete.started", { fileCount: paths.length });
 		const settings = this.plugin.settings;
-		const repoPaths = paths.map((path) =>
-			this.pathMapper.toRepoPath(this.toVaultRelativePath(path)),
-		);
+		// Paths are relative to the vault root folder (the publish status's
+		// form), so they map straight to the repo. Stripping the folder a
+		// second time deleted `content/x.md` instead of `content/content/x.md`
+		// under root `content/`.
+		const repoPaths = paths.map((path) => this.pathMapper.toRepoPath(path));
 		const commitMessage = message ?? "Delete notes";
 		const total = paths.length;
 
@@ -794,7 +806,9 @@ export class Publisher {
 			for (let index = 0; index < paths.length; index += 1) {
 				const path = paths[index];
 				if (!path) continue;
-				await this.dataStore.dropFile(path);
+				await this.dataStore.dropFile(
+					joinVaultPath(path, settings.vaultPath),
+				);
 				onProgress?.(index + 1, total);
 			}
 
@@ -848,12 +862,14 @@ export class Publisher {
 		}
 	}
 
+	/**
+	 * The site-relative path of a linked asset, given as a full vault path.
+	 * Strips the vault root folder on a path boundary, so `Blog/` never
+	 * matches `Blog-old/` and an unnormalised setting (`Blog`, `/Blog/`)
+	 * still strips.
+	 */
 	private toVaultRelativePath(path: string): string {
-		const vaultPath = this.plugin.settings.vaultPath;
-		if (vaultPath !== "/" && path.startsWith(vaultPath)) {
-			return path.replace(vaultPath, "");
-		}
-		return path;
+		return stripVaultPath(path, this.plugin.settings.vaultPath);
 	}
 
 	async deleteByRepoPaths(
@@ -1006,15 +1022,24 @@ export class Publisher {
 						})),
 					)
 				: new Map<string, CachedStatusMetadata>();
+			// Remote media is matched by its path relative to the vault root
+			// folder; compiled links are full vault paths.
 			const linkedMedia = settings.useCache
 				? flattenLinkedMedia(
-						await this.resolveMediaLinksForCleanup(
-							candidates,
-							metadata,
-							signal,
+						toSiteMediaLinks(
+							await this.resolveMediaLinksForCleanup(
+								candidates,
+								metadata,
+								signal,
+							),
+							settings.vaultPath,
 						),
 					)
-				: await resolveLinkedMedia(candidates);
+				: new Set(
+						[...(await resolveLinkedMedia(candidates))].map(
+							(link) => stripVaultPath(link, settings.vaultPath),
+						),
+					);
 
 			if (signal?.aborted) return null;
 
