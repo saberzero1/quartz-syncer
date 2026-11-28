@@ -399,6 +399,16 @@ describe("utils", () => {
 	});
 
 	describe("cleanQueryResult", () => {
+		it("keeps text with a bare % instead of throwing", () => {
+			expect(cleanQueryResult("Progress: 50% done")).toBe(
+				"Progress: 50% done",
+			);
+		});
+
+		it("still decodes URI escapes", () => {
+			expect(cleanQueryResult("a%20b")).toBe("a b");
+		});
+
 		it("strips leading YAML frontmatter", () => {
 			const input =
 				"---\ntitle: Test\npublish: true\n---\n# Hello\nContent here";

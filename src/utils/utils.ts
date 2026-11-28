@@ -301,8 +301,13 @@ function cleanQueryResult(markdown: string): string {
 	// embeds render full notes (the frontmatter leaks into HTML output).
 	markdown = markdown.replace(/^---\n[\s\S]*?\n---\n?/, "");
 
-	// Replace URI escape characters with their actual characters
-	markdown = decodeURI(markdown);
+	// Replace URI escape characters with their actual characters. A `%` that does not start
+	// an escape (`50%`) makes decodeURI throw; keep the text as it is then.
+	try {
+		markdown = decodeURI(markdown);
+	} catch {
+		// Not URI-encoded.
+	}
 
 	// Rewrite tag links
 	markdown = markdown.replace(
