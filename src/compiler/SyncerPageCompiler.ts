@@ -25,6 +25,7 @@ const REMARK_OBSIDIAN_OPTIONS = { keepComments: false } as const;
 import { visit } from "unist-util-visit";
 import { PublishFile } from "src/publishFile/PublishFile";
 import { PluginCompiler } from "src/compiler/PluginCompiler";
+import { escapeTableWikilinks } from "src/compiler/tableRows";
 import { DataStore } from "src/cache/DataStore";
 import {
 	getPerfMetrics,
@@ -342,13 +343,12 @@ export class SyncerPageCompiler {
 	private static readonly ASSET_EXTENSIONS = ASSET_EXTENSIONS;
 
 	/**
-	 * Escape unescaped pipes inside wikilinks on table rows so that
-	 * Quartz does not misinterpret them as cell separators.
+	 * Escape unescaped pipes inside wikilinks on table rows (including rows
+	 * in blockquotes and callouts) so that Quartz does not misinterpret them
+	 * as cell separators.
 	 */
 	static escapeTableWikilinks(text: string): string {
-		return text.replace(/^(\|.*)/gm, (line) =>
-			line.replace(/(!?\[\[[^\]]*?)(?<!\\)\|([^\]]*?\]\])/g, "$1\\|$2"),
-		);
+		return escapeTableWikilinks(text);
 	}
 
 	/**

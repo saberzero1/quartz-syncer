@@ -394,7 +394,10 @@ function surroundWithCalloutBlock(input: string, depth: number = 1): string {
 
 	const calloutSymbol = "> ".repeat(depth);
 
-	return " " + tmp.join(`\n${calloutSymbol}`);
+	// The first line continues the callout line the query started on, which already has
+	// its `>` markers. No space is added before it: a table header indented past the
+	// delimiter row (`>  | a |` over `> | --- |`) is not a table in Obsidian.
+	return tmp.join(`\n${calloutSymbol}`);
 }
 
 /**

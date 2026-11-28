@@ -484,6 +484,23 @@ describe("SyncerPageCompiler", () => {
 			expect(result).toBe("![[image.png|400]]");
 		});
 
+		it("escapes wikilinks on blockquoted and callout table rows", () => {
+			const result = SyncerPageCompiler.escapeTableWikilinks(
+				"> [!note]\n> | [[A|Alpha]] |\n> > | [[B|Beta]] |",
+			);
+
+			expect(result).toBe(
+				"> [!note]\n> | [[A\\|Alpha]] |\n> > | [[B\\|Beta]] |",
+			);
+		});
+
+		it("escapes every unescaped pipe of a wikilink", () => {
+			const result =
+				SyncerPageCompiler.escapeTableWikilinks("| [[A\\|B|C]] |");
+
+			expect(result).toBe("| [[A\\|B\\|C]] |");
+		});
+
 		it("preserves already-escaped pipes", () => {
 			const result = SyncerPageCompiler.escapeTableWikilinks(
 				"| ![[image.png\\|400]] |",

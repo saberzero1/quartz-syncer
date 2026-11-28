@@ -8,6 +8,7 @@ import {
 	sanitizePermalink,
 	escapeRegExp,
 	cleanQueryResult,
+	surroundWithCalloutBlock,
 	isWithinVaultPath,
 	normalizeVaultPath,
 	stripVaultPath,
@@ -435,6 +436,22 @@ describe("utils", () => {
 		it("returns empty string for empty vault path", () => {
 			const rule: PathRewriteRule = { from: "", to: "/" };
 			expect(getSyncerPathForNote("", rule)).toBe("");
+		});
+	});
+
+	describe("surroundWithCalloutBlock", () => {
+		it("continues every following line in the callout", () => {
+			expect(surroundWithCalloutBlock("- a\n- b", 2)).toBe(
+				"- a\n> > - b",
+			);
+		});
+
+		it("does not indent a table header past its delimiter row", () => {
+			const table = "| a | b |\n| --- | --- |\n| 1 | 2 |";
+
+			expect("> " + surroundWithCalloutBlock(table)).toBe(
+				"> | a | b |\n> | --- | --- |\n> | 1 | 2 |",
+			);
 		});
 	});
 });
