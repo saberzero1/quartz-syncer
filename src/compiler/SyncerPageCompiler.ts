@@ -10,6 +10,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkStringify from "remark-stringify";
 import remarkFrontmatter from "remark-frontmatter";
+import remarkGfm from "remark-gfm";
 import remarkObsidian, {
 	collectEmbedPaths,
 } from "@quartz-community/remark-obsidian";
@@ -235,9 +236,11 @@ export class SyncerPageCompiler {
 	 * and strips vault path prefix from link/image URLs.
 	 */
 	private parseForEmbedScan(text: string): Root {
+		// Same plugins as astTransform, so both read a note identically.
 		return unified()
 			.use(remarkParse)
 			.use(remarkFrontmatter, ["yaml"])
+			.use(remarkGfm)
 			.use(remarkObsidian, REMARK_OBSIDIAN_OPTIONS)
 			.parse(text);
 	}
@@ -246,9 +249,15 @@ export class SyncerPageCompiler {
 		const vaultPath = this.settings.vaultPath;
 		const hasVaultPath = vaultScope(vaultPath) !== "";
 
+		// remark-obsidian's `legacy` preset parses GFM (tables, `~~strikethrough~~`, task lists,
+		// footnotes) itself, but remark-stringify writes those nodes back only with the GFM
+		// handlers remark-gfm registers; without it a note with a table fails with "Cannot
+		// handle unknown node `table`". It goes before remark-obsidian, as that package
+		// documents, so remark-obsidian's own handlers win where both define one.
 		const processor = unified()
 			.use(remarkParse)
 			.use(remarkFrontmatter, ["yaml"])
+			.use(remarkGfm)
 			.use(remarkObsidian, REMARK_OBSIDIAN_OPTIONS)
 			.use(remarkStringify, {
 				bullet: "-",

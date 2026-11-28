@@ -354,6 +354,96 @@ describe("SyncerPageCompiler", () => {
 		});
 	});
 
+	describe("astTransform — GFM", () => {
+		async function compile(text: string): Promise<string> {
+			const { compiler } = makeCompiler();
+			const file = makeMockPublishFile();
+
+			return compiler.astTransform(file)(text);
+		}
+
+		/** Compiling the output again must not change it. */
+		async function expectStable(output: string): Promise<void> {
+			expect(await compile(output)).toBe(output);
+		}
+
+		it("writes a table back", async () => {
+			const result = await compile(
+				"| a | b |\n| --- | :-: |\n| 1 | **2** |\n",
+			);
+
+			expect(result).toBe(
+				"| a |   b   |\n| - | :---: |\n| 1 | **2** |\n",
+			);
+			await expectStable(result);
+		});
+
+		it("writes a table inside a blockquote back", async () => {
+			const result = await compile(
+				"> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n",
+			);
+
+			expect(result).toBe("> | a | b |\n> | - | - |\n> | 1 | 2 |\n");
+			await expectStable(result);
+		});
+
+		it("writes a table inside a callout back", async () => {
+			const result = await compile(
+				"> [!note] Title\n> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n",
+			);
+
+			expect(result).toBe(
+				"> [!note] Title\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n",
+			);
+			await expectStable(result);
+		});
+
+		it("keeps wikilink alias pipes escaped inside table cells", async () => {
+			const result = await compile(
+				"| Link | Embed |\n| --- | --- |\n| [[a\\|b]] | ![[img.png\\|100]] |\n",
+			);
+
+			expect(result).toContain("| [[a\\|b]] | ![[img.png\\|100]] |");
+			expect(result.split("\n")[2]?.match(/(?<!\\)\|/g)).toHaveLength(3);
+			await expectStable(result);
+		});
+
+		it("writes strikethrough back", async () => {
+			const result = await compile("~~strike~~ text\n");
+
+			expect(result).toBe("~~strike~~ text\n");
+		});
+
+		it("keeps a single tilde literal", async () => {
+			const result = await compile("about ~350 kB\n");
+
+			expect(result).toBe("about \\~350 kB\n");
+		});
+
+		it("writes task lists back", async () => {
+			const result = await compile("- [ ] task\n- [x] done\n");
+
+			expect(result).toBe("- [ ] task\n- [x] done\n");
+		});
+
+		it("writes footnotes back", async () => {
+			const result = await compile("a[^1]\n\n[^1]: foot\n");
+
+			expect(result).toBe("a[^1]\n\n[^1]: foot\n");
+		});
+
+		// Issue #148: one-line display math in a callout lost its `$$`.
+		it("keeps one-line display math inside a callout", async () => {
+			const result = await compile(
+				"> [!note] callout\n> $$\\text{latex block}$$\n",
+			);
+
+			expect(result).toBe(
+				"> [!note] callout\n> $$\\text{latex block}$$\n",
+			);
+		});
+	});
+
 	describe("escapeTableWikilinks", () => {
 		it("escapes a wikilink with pipe inside a table row", () => {
 			const result =
