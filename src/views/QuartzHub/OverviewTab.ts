@@ -8,7 +8,11 @@ import { QuartzUpgradeService } from "src/quartz/QuartzUpgradeService";
 import { V4_MANAGEMENT_UNSUPPORTED } from "src/quartz/QuartzCompatibility";
 import { QuartzVersionDetector } from "src/quartz/QuartzVersionDetector";
 import { launchQuartzPreview } from "src/views/QuartzPreview/QuartzPreviewModal";
-import { TerminalOutputModal } from "src/views/TerminalOutput/TerminalOutputModal";
+import {
+	TerminalOutputModal,
+	type TerminalOutputExecutor,
+	type TerminalOutputModalOptions,
+} from "src/views/TerminalOutput/TerminalOutputModal";
 import {
 	expandTilde,
 	externalFileExistsSync,
@@ -289,11 +293,8 @@ export function renderOverviewTab(
 
 	const runTerminalAction = (
 		title: string,
-		executor: (options: {
-			onStdout: (line: string) => void;
-			onStderr: (line: string) => void;
-			signal: AbortSignal;
-		}) => Promise<void>,
+		executor: TerminalOutputExecutor,
+		modalOptions?: TerminalOutputModalOptions,
 	) => {
 		if (!requireRepoPath()) return;
 		setOperating(true);
@@ -308,6 +309,7 @@ export function renderOverviewTab(
 				}
 			},
 			eventSink,
+			modalOptions,
 		).open();
 	};
 
@@ -386,6 +388,8 @@ export function renderOverviewTab(
 						plugin.hubDetectionCache.clear();
 					}
 				},
+				// Interrupting an upgrade can strand content/ in the cache.
+				{ cancellable: false },
 			);
 		})();
 	});
