@@ -17,6 +17,10 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 ### Added
 - "Publish all changes" command: publishes every new and changed note, with its linked media, without opening the Publication Center. It asks first, showing the number of new notes, changed notes and linked media files; turn off "Confirm before publishing all changes" to publish directly. It never deletes, and refuses with the reason when no destination is configured (#139)
 - "Preselect new and changed notes" setting (off by default): the Publication Center opens with every new and changed note selected. Notes you unselect stay unselected across status refreshes (#139)
+- "Add publication flag", "Remove publication flag" and "Toggle publication flag" commands: set, clear or toggle the publish property on the active note from the command palette (also on mobile). They share their code with the `mark` CLI command. The 2.2.0 documentation said these v1 commands were gone
+- "Clear cache" setting (Performance): discards this vault's cached compilation results; notes are recompiled on the next publish or status check
+- `plugin` CLI command: `install` takes `from-config` (install every plugin declared in the config), `latest` (resolve to the latest version instead of the pinned one) and `clean` (remove installed plugins first)
+- Quartz Hub plugin browser: hides plugins built into Quartz 5.1 and marks deprecated ones (registry `builtin`/`deprecated` fields), checks plugins against the site's Quartz version, recognises installed plugins by npm or GitHub source, keeps the config that `quartz plugin add` wrote, and uses the registry's defaults
 - Operability facade action `pub.publishAllChanges` (requires `confirm: true`), running the same code as the command against a fresh status
 
 ### Changed

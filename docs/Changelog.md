@@ -24,6 +24,10 @@ publish: true
 - **Publish all changes** command: publishes every new and changed note with its media, without opening the Publication Center. It asks first unless you turn off [[Confirm before publishing all changes]]. See [[Usage Guide#Publishing all changes at once]].
 - [[Preselect new and changed notes]]: the Publication Center opens with them selected.
 - **When no note is publishable but your site has notes**, the Publication Center explains why (a [[Vault root folder]] that no longer exists, notes marked for publishing outside it, or a [[Publish key]] no note uses) and turns Delete off, instead of offering to delete your whole site.
+- **Publication flag commands are back**: "Add publication flag", "Remove publication flag" and "Toggle publication flag" mark the open note from the command palette, also on mobile. See [[Usage Guide#Ways to add the property]].
+- [[Clear cache]]: discards this vault's compiled notes, which are recompiled on the next publish or status check.
+- The Quartz Hub plugin browser hides plugins built into Quartz, marks deprecated ones, checks each plugin against your site's Quartz version, and recognises installed plugins whether they came from npm or GitHub. See [[Quartz Hub#Plugins tab]].
+- The [[Guides/CLI#quartz-syncerplugin|`plugin`]] CLI command's `install` action takes `from-config` (install every plugin in the config), `latest` and `clean`.
 
 #### Changed
 
@@ -34,6 +38,8 @@ publish: true
 
 - Fantasy Statblocks statblocks are published rendered again, not as their code block.
 - Dataview, DataviewJS, Datacore, card link and statblock output stays inside the callout, quote or list item the query is in; aliased links in query results no longer split table cells.
+- Dataview inline fields no longer swallow text across lines or get read from frontmatter and code, so [[Include all properties]] no longer breaks a note's frontmatter.
+- `$$`, `$&` and similar text in query output is published as written.
 - A query shown inside a code block or a comment is no longer run.
 - With a [[Vault root folder]] set, images your notes use are no longer treated as orphaned (and deleted by [[Automatically clean orphaned media]]), and deleting a note removes the right file.
 - An image named by `image`, `cover` or `socialImage` is published with the note and used for its link preview.
@@ -41,7 +47,7 @@ publish: true
 - Markdown images with spaces in their path, notes with Windows line endings, notes without frontmatter, and generated permalinks are published correctly.
 - [[Allow large full clones]] now applies to publishing, not only to the connection test.
 - One device no longer overwrites another's settings through Obsidian Sync, and settings synced from another device apply without restarting Obsidian.
-- Quartz Hub: cloning a site installs its plugins, the Node.js version is checked against the site's requirement, and Quartz upgrades can no longer be interrupted half-way or killed by a time limit.
+- Quartz Hub: **Upgrade** (formerly Update) runs `npx quartz upgrade`; it ran `npx quartz update`, which on Quartz 5 only updated plugins. Cloning a site installs its plugins, the Node.js version is checked against the site's requirement, and Quartz upgrades can no longer be interrupted half-way or killed by a time limit.
 
 ### Version 2.2.0
 
