@@ -1,5 +1,7 @@
 import { App, MetadataCache, TFile, Vault, getLinkpath } from "obsidian";
-import QuartzSyncerSettings from "src/models/settings";
+import QuartzSyncerSettings, {
+	normalizeObsidianCommentMode,
+} from "src/models/settings";
 import { ASSET_EXTENSIONS } from "src/utils/mediaTypes";
 import { FRONTMATTER_REGEX } from "src/utils/regexes";
 import { compileReferences } from "src/compiler/noteReferences";
@@ -7,7 +9,11 @@ import { parseNote } from "src/compiler/textEdits";
 import { PublishFile } from "src/publishFile/PublishFile";
 import { resolveSocialImage } from "src/compiler/frontmatterImage";
 import { PluginCompiler } from "src/compiler/PluginCompiler";
-import { commentRanges, isInComment } from "src/compiler/commentRanges";
+import {
+	type CommentRange,
+	commentRanges,
+	isInComment,
+} from "src/compiler/commentRanges";
 import { escapeTableWikilinks } from "src/compiler/tableRows";
 import { DataStore } from "src/cache/DataStore";
 import {
@@ -174,15 +180,28 @@ export class SyncerPageCompiler {
 
 		return {
 			compiledFile: [
-				SyncerPageCompiler.escapeTableWikilinks(text),
+				SyncerPageCompiler.escapeTableWikilinks(
+					text,
+					// A preserved comment is published exactly as written.
+					this.keepsComments() ? commentRanges(text) : [],
+				),
 				{ blobs },
 			],
 			successfulVaultDependentExecutions,
 		};
 	}
 
+	/** Whether published notes keep their `%%comments%%` ("Preserve" mode). */
+	private keepsComments(): boolean {
+		return (
+			normalizeObsidianCommentMode(this.settings.obsidianCommentMode) ===
+			"preserve"
+		);
+	}
+
 	/**
-	 * The reference pass alone, as a compiler step: comments removed, media
+	 * The reference pass alone, as a compiler step: comments removed (kept
+	 * as written in Preserve mode), media
 	 * embeds pointed at their published files, vault root folder prefixes
 	 * dropped, lone tildes escaped. See {@link compileReferences}.
 	 */
@@ -228,8 +247,11 @@ export class SyncerPageCompiler {
 	 * in blockquotes and callouts) so that Quartz does not misinterpret them
 	 * as cell separators.
 	 */
-	static escapeTableWikilinks(text: string): string {
-		return escapeTableWikilinks(text);
+	static escapeTableWikilinks(
+		text: string,
+		skip: readonly CommentRange[] = [],
+	): string {
+		return escapeTableWikilinks(text, skip);
 	}
 
 	/**
@@ -403,6 +425,7 @@ export class SyncerPageCompiler {
 				// media a query renders is found like media the note embeds.
 				compiled = compileReferences(parseNote(text), text, {
 					vaultPath: this.settings.vaultPath,
+					keepComments: this.keepsComments(),
 					resolveAsset: (target) =>
 						this.resolveAsset(target, filePath)?.path ?? null,
 				});

@@ -91,6 +91,21 @@ describe("compileReferences", () => {
 		expect(result.assets).toEqual([]);
 	});
 
+	it("keeps comments as written with keepComments, touching nothing inside", () => {
+		const text =
+			"Before %%![[img.png]] [[Blog/note]] ~x%% after [x](Blog/y.md)\n\n%%\n![[report.pdf]]\n%%\n";
+		const result = compileReferences(parseNote(text), text, {
+			vaultPath: "Blog/",
+			resolveAsset: (target) => MEDIA[target] ?? null,
+			keepComments: true,
+		});
+
+		expect(result.text).toBe(
+			"Before %%![[img.png]] [[Blog/note]] ~x%% after [x](y.md)\n\n%%\n![[report.pdf]]\n%%\n",
+		);
+		expect(result.assets).toEqual([]);
+	});
+
 	it("drops the vault root folder from targets, encoded or not", () => {
 		const result = compile(
 			"[[Blog/note|Note]] [x](Blog/other.md) [y](My%20Blog/z.md) ![[Blog/pic.png]]",

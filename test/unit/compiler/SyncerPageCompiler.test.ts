@@ -115,6 +115,8 @@ function makeMockPublishFile(
 		getFrontmatter: vi.fn().mockReturnValue(overrides.frontmatter ?? {}),
 		getMetadata: vi.fn().mockReturnValue({}),
 		getBlock: vi.fn().mockReturnValue(undefined),
+		correctDynamicContentAfterCompile: vi.fn(),
+		isDynamic: vi.fn().mockReturnValue(false),
 		meta: {
 			getCreatedAt: vi.fn().mockReturnValue(null),
 			getUpdatedAt: vi.fn().mockReturnValue(null),
@@ -1711,5 +1713,254 @@ describe("SyncerPageCompiler", () => {
 
 			expect(result).toBe("input [async]");
 		});
+	});
+});
+
+/** The frontmatter `convertFrontMatter` gives a mock note that has none. */
+const COMPILED_FRONTMATTER = "---\npublish: true\n---\n";
+
+describe("Obsidian comment preservation", () => {
+	const preservedSettings = {
+		obsidianCommentMode: "preserve",
+	} as Partial<QuartzSyncerSettings>;
+	it.each([
+		"Before %% inline Ω \\ spaces %% after",
+		"%% tabs %%\n%% tab: First %%\n%% cols %%\n%% col %%\nFirst\n%% col %%\nSecond\n%% endcols %%\n%% endtabs %%",
+		"Before\n%%\n [label](Home/path) [[Home/note|alias]] ![[secret.png]]\n| [[Home/a|b]] |\n```dataview\nLIST\n```\n%%\nAfter",
+		"%%\r\n  Unicode Ω\r\n\r\n payload \\ \r\n%%",
+		"Before %%same%% %%same%% after",
+	])("preserves raw closed comment spans: %s", async (source) => {
+		const { compiler } = makeCompiler({
+			...preservedSettings,
+			vaultPath: "Home/",
+		});
+		const file = makeMockPublishFile({ cachedReadValue: source });
+		const direct = await compiler.astTransform(file)(source);
+		const [compiled] = await compiler.generateMarkdown(file);
+		const spans = source.match(/%%[\s\S]*?%%/g) ?? [];
+		for (const span of spans) {
+			expect(direct).toContain(span);
+			expect(compiled).toContain(span);
+		}
+		expect(await file.cachedRead()).toBe(source);
+	});
+	it("leaves Markdown around inline, quote and list comments as written", async () => {
+		const { compiler } = makeCompiler(preservedSettings);
+		const source =
+			"> Before %%quoted%% **strong** [link](https://example.com)\n\n- Before %%listed%% *emphasis*\n\nBefore %%inline%%**after**";
+		const [output] = await compiler.generateMarkdown(
+			makeMockPublishFile({ cachedReadValue: source }),
+		);
+		expect(output).toBe(COMPILED_FRONTMATTER + source);
+	});
+	it("escapes a visible table-row wikilink but not one in a comment on the same row", async () => {
+		const source = "| [[a|b]] %%[[c|d]]%% |";
+		const compile = async (mode: "remove" | "preserve") => {
+			const { compiler } = makeCompiler({ obsidianCommentMode: mode });
+			const [output] = await compiler.generateMarkdown(
+				makeMockPublishFile({ cachedReadValue: source }),
+			);
+			return output;
+		};
+		expect(await compile("preserve")).toBe(
+			COMPILED_FRONTMATTER + "| [[a\\|b]] %%[[c|d]]%% |",
+		);
+		expect(await compile("remove")).toBe(
+			COMPILED_FRONTMATTER + "| [[a\\|b]]  |",
+		);
+	});
+});
+
+describe("comment boundaries across publication", () => {
+	it("does not collect commented metadata embeds, but still collects an identical visible embed", async () => {
+		const hidden = "%% ![[secret.png]] ![[shared.png]] %%";
+		const source = `${hidden}\n\n![[shared.png]]`;
+		const mc = new MetadataCache();
+		const embed = (link: string, start: number) => ({
+			link,
+			original: `![[${link}]]`,
+			position: {
+				start: { line: 0, col: start, offset: start },
+				end: {
+					line: 0,
+					col: start + link.length + 5,
+					offset: start + link.length + 5,
+				},
+			},
+		});
+		(mc.getCache as Mock).mockReturnValue({
+			embeds: [
+				embed("secret.png", source.indexOf("![[secret.png]]")),
+				embed("shared.png", source.indexOf("![[shared.png]]")),
+				embed("shared.png", source.lastIndexOf("![[shared.png]]")),
+			],
+		});
+		(mc.getFirstLinkpathDest as Mock).mockImplementation(
+			(path: string) => ({
+				path: `Home/${path.replace(/^Home\//, "")}`,
+				extension: "png",
+			}),
+		);
+		(mc.fileToLinktext as Mock).mockImplementation(
+			(file: TFile) => file.path,
+		);
+		const { compiler } = makeCompiler(
+			{ obsidianCommentMode: "preserve", vaultPath: "Home/" },
+			mc,
+		);
+		const [output, assets] = await compiler.generateMarkdown(
+			makeMockPublishFile({ cachedReadValue: source }),
+		);
+		expect(output).toContain(hidden);
+		expect(assets.blobs).toEqual([
+			{ path: "Home/shared.png", vaultPath: "Home/shared.png" },
+		]);
+	});
+	it("keeps comment queries opaque while executing visible queries and rewriting ordinary links", async () => {
+		const originalApp = Reflect.get(window, "app");
+		const tryQueryMarkdown = vi
+			.fn()
+			.mockResolvedValue("Rendered visible query");
+		Object.defineProperty(window, "app", {
+			configurable: true,
+			value: {
+				plugins: {
+					plugins: {
+						dataview: {
+							settings: {},
+							api: {
+								settings: {},
+								index: { initialized: true },
+								tryQueryMarkdown,
+							},
+						},
+					},
+				},
+			},
+		});
+		try {
+			const { compiler } = makeCompiler({
+				obsidianCommentMode: "preserve",
+				vaultPath: "Home/",
+				useDataview: true,
+			});
+			const payload =
+				"%%\n```dataview\nLIST SECRET\n```\n[label](Home/private)\n| [[Home/note|alias]] |\n%%";
+			const file = makeMockPublishFile({
+				cachedReadValue: `${payload}\n\n[visible](Home/public)\n\n\`\`\`dataview\nLIST VISIBLE\n\`\`\``,
+			});
+			const [output] = await compiler.generateMarkdown(file);
+			expect(output).toContain(payload);
+			expect(output).toContain("[visible](public)");
+			expect(output).toContain("Rendered visible query");
+			expect(tryQueryMarkdown).toHaveBeenCalledTimes(1);
+			expect(tryQueryMarkdown).toHaveBeenCalledWith(
+				expect.stringContaining("VISIBLE"),
+				file.getPath(),
+			);
+			expect(file.cachedRead).toHaveBeenCalledTimes(1);
+		} finally {
+			Object.defineProperty(window, "app", {
+				configurable: true,
+				value: originalApp,
+			});
+		}
+	});
+
+	it.each(["remove", "invalid", undefined])(
+		"removes comments with effective mode %s",
+		async (mode) => {
+			const { compiler } = makeCompiler({
+				obsidianCommentMode: mode,
+			} as Partial<QuartzSyncerSettings>);
+			const [output] = await compiler.generateMarkdown(
+				makeMockPublishFile({
+					cachedReadValue: "Before %%secret%% after",
+				}),
+			);
+			expect(output).not.toContain("secret");
+		},
+	);
+	it("uses original source for unclosed comments recognized by the parser", async () => {
+		const { compiler } = makeCompiler({ obsidianCommentMode: "preserve" });
+		const [output] = await compiler.generateMarkdown(
+			makeMockPublishFile({ cachedReadValue: "%%unclosed" }),
+		);
+		expect(output).toBe(COMPILED_FRONTMATTER + "%%unclosed");
+	});
+	it.each([
+		["%%%%", ""],
+		["> %%comment%% **following**", ">  **following**"],
+	])(
+		"keeps %s as written in Preserve and removes the comment in Remove",
+		async (source, removed) => {
+			const compile = async (mode: "remove" | "preserve") => {
+				const { compiler } = makeCompiler({
+					obsidianCommentMode: mode,
+				});
+				const [output] = await compiler.generateMarkdown(
+					makeMockPublishFile({ cachedReadValue: source }),
+				);
+				return output;
+			};
+			expect(await compile("preserve")).toBe(
+				COMPILED_FRONTMATTER + source,
+			);
+			expect(await compile("remove")).toBe(
+				COMPILED_FRONTMATTER + removed,
+			);
+		},
+	);
+	it("keeps code literals and concurrent compilation isolated without modifying source", async () => {
+		const { compiler } = makeCompiler({ obsidianCommentMode: "preserve" });
+		const sources = [
+			"Before %%one%% after\n\n`%%literal%%`\n\n```js\n%%code%%\n```",
+			"Before %%two%% after\n\n    %%indented%%",
+		];
+		const outputs = await Promise.all(
+			sources.map((cachedReadValue) =>
+				compiler.generateMarkdown(
+					makeMockPublishFile({ cachedReadValue }),
+				),
+			),
+		);
+		expect(outputs[0]?.[0]).toContain("%%one%%");
+		expect(outputs[0]?.[0]).not.toContain("%%two%%");
+		expect(outputs[1]?.[0]).toContain("%%two%%");
+		expect(outputs[1]?.[0]).not.toContain("%%one%%");
+		expect(outputs[0]?.[0]).toContain("`%%literal%%`");
+		expect(outputs[0]?.[0]).toContain("%%code%%");
+		expect(outputs[1]?.[0]).toContain("%%indented%%");
+		const repeated = await compiler.generateMarkdown(
+			makeMockPublishFile({ cachedReadValue: sources[0] }),
+		);
+		expect(repeated).toEqual(outputs[0]);
+	});
+});
+
+describe("preserved comment delimiter boundaries", () => {
+	// Only edited nodes change, so a preserved comment and the Markdown
+	// touching it are published exactly as written.
+	it.each([
+		"%% tabs %%\n%% tab: First %%\n*emphasis*\n%% endtabs %%",
+		"%% tabs %%\n\n%% tab: First %%\n\n*emphasis*\n\n%% endtabs %%",
+		"Before %%secret%%_emphasis_",
+		"Before %%secret%%*emphasis*",
+		"_emphasis_%%secret%% after",
+		"*emphasis*%%secret%% after",
+		"Before %%secret%%**strong**",
+		"**strong**%%secret%% after",
+		"Before %%secret%%[link](https://example.com)",
+		"[link](https://example.com)%%secret%% after",
+		"%%standalone%%\n*emphasis*",
+		"> %%standalone%%\n> *emphasis*",
+		"- %%standalone%%\n  *emphasis*",
+	])("publishes %s exactly as written", async (source) => {
+		const { compiler } = makeCompiler({ obsidianCommentMode: "preserve" });
+		const file = makeMockPublishFile({ cachedReadValue: source });
+		expect(await compiler.astTransform(file)(source)).toBe(source);
+		expect((await compiler.generateMarkdown(file))[0]).toBe(
+			COMPILED_FRONTMATTER + source,
+		);
 	});
 });

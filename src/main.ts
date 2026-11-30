@@ -1,6 +1,7 @@
 import { Notice, Platform, Plugin } from "obsidian";
 import QuartzSyncerSettings, {
 	type GitRemoteSettings,
+	normalizeObsidianCommentMode,
 } from "src/models/settings";
 import {
 	createGitBackend,
@@ -70,6 +71,7 @@ export const DEFAULT_SETTINGS: QuartzSyncerSettings = {
 	settingsSchemaVersion: 6,
 
 	publishTarget: "remote",
+	obsidianCommentMode: "remove",
 
 	gitRemoteUrl: "",
 	gitBranch: "v5",
@@ -466,6 +468,9 @@ export default class QuartzSyncer extends Plugin {
 	 */
 	private readSettings(persisted: Record<string, unknown>): boolean {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, persisted);
+		this.settings.obsidianCommentMode = normalizeObsidianCommentMode(
+			persisted["obsidianCommentMode"],
+		);
 
 		this.migrateGitHubSettings();
 		this.migrateNestedGitSettings();

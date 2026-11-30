@@ -12,6 +12,12 @@ export interface ReferenceContext {
 	resolveAsset(target: string): string | null;
 	/** The configured vault root folder. */
 	vaultPath: string;
+	/**
+	 * Keep `%%comments%%` exactly as written instead of removing them (the
+	 * opt-in "Preserve" comment mode). Either way, nothing inside a comment
+	 * is rewritten or collected for upload.
+	 */
+	keepComments?: boolean;
 }
 
 /** The result of {@link compileReferences}. */
@@ -106,8 +112,8 @@ function formatDestination(value: string, angled: boolean): string {
  * Prepares a compiled note's references for Quartz, by editing only the
  * nodes that change and leaving the rest of the note exactly as written:
  *
- * - `%%comments%%` are removed: Obsidian never shows them, and what they
- *   mention is not uploaded.
+ * - `%%comments%%` are removed (or, with `keepComments`, kept as written):
+ *   Obsidian never shows them, and what they mention is not uploaded.
  * - Media embeds (`![[img.png]]`, `![](img.png)`) point at the file they
  *   resolve to, as published, so Quartz finds it wherever the note is.
  * - Links and media are collected for upload.
@@ -144,7 +150,9 @@ export function compileReferences(
 
 		switch (node.type) {
 			case "comment":
-				edits.push({ start, end, text: "" });
+				if (!context.keepComments) {
+					edits.push({ start, end, text: "" });
+				}
 
 				return SKIP;
 

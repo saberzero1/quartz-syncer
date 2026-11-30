@@ -1,3 +1,5 @@
+import { isInsideRange, type TextRange } from "src/compiler/textEdits";
+
 /**
  * A table row: a line starting with `|`, optionally inside blockquotes or callouts (`> |`).
  */
@@ -9,10 +11,16 @@ const WIKILINK_REGEX = /!?\[\[[^[\]\n]*\]\]/g;
 /**
  * Escapes the unescaped pipes inside the wikilinks of one line, so that a table does not read
  * an alias separator (`[[note|alias]]`) as a cell separator.
+ *
+ * @param line - The line.
+ * @param isSkipped - Whether a wikilink starting at this offset in the line is left as written.
  */
-function escapeWikilinkPipes(line: string): string {
-	return line.replace(WIKILINK_REGEX, (link) =>
-		link.replace(/(?<!\\)\|/g, "\\|"),
+function escapeWikilinkPipes(
+	line: string,
+	isSkipped: (offset: number) => boolean = () => false,
+): string {
+	return line.replace(WIKILINK_REGEX, (link, offset: number) =>
+		isSkipped(offset) ? link : link.replace(/(?<!\\)\|/g, "\\|"),
 	);
 }
 
@@ -22,13 +30,23 @@ const FENCE_REGEX = /^[ \t]*(?:>[ \t]?)*[ \t]*(`{3,}|~{3,})/;
 /**
  * Escapes the pipes inside wikilinks on every table row of `text`, outside
  * fenced code blocks: a fence holding `| [[a|b]] |` is code, written as is.
+ *
+ * @param text - The text.
+ * @param skip - Spans of `text` left as written, such as preserved `%%comments%%`.
+ * @returns The text, with the wikilinks on table rows escaped.
  */
-export function escapeTableWikilinks(text: string): string {
+export function escapeTableWikilinks(
+	text: string,
+	skip: readonly TextRange[] = [],
+): string {
 	let fence: string | null = null;
+	let lineStart = 0;
 
 	return text
 		.split("\n")
 		.map((line) => {
+			const offset = lineStart;
+			lineStart += line.length + 1;
 			const marker = FENCE_REGEX.exec(line)?.[1];
 
 			if (fence !== null) {
@@ -50,7 +68,9 @@ export function escapeTableWikilinks(text: string): string {
 			}
 
 			return TABLE_ROW_REGEX.test(line)
-				? escapeWikilinkPipes(line)
+				? escapeWikilinkPipes(line, (at) =>
+						isInsideRange(offset + at, skip),
+					)
 				: line;
 		})
 		.join("\n");
