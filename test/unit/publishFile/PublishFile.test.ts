@@ -1150,7 +1150,7 @@ describe("PublishFile", () => {
 			for (const key of Object.keys(compiled)) {
 				expect(key).toMatch(/^[\w-]+$/);
 			}
-			expect(compiled.x).toBe("an inline field ");
+			expect(compiled.x).toBe("an inline field");
 			expect(compiled).not.toHaveProperty("const a = { k");
 		});
 

@@ -47,6 +47,7 @@ As a result, the first publish after upgrading performs a one-time re-clone of t
 - Wikilinks with an alias returned by a Dataview or Datacore query in a table cell, including tables in callouts, no longer split the cell (#151, #154)
 - A Dataview table query inside a callout is published as a table rather than as text
 - Dataview fields no longer swallow text across lines, are no longer read from frontmatter or code, and no longer leak into Obsidian's cached frontmatter (#152)
+- Dataview field keys and values are trimmed when published as properties, as Dataview reads them: `(x:: value )` gives `x: value`, not `"value "`, and a field with only spaces as its value is left out
 - `$$`, `$&` and similar sequences in Dataview, Datacore and Fantasy Statblocks output are published as written
 - DataviewJS output containing a bare `%` is no longer published as the raw query
 - Notes without frontmatter are published with the compiled frontmatter (`publish: true` and, when enabled, dates), so Quartz no longer leaves them out of the site
