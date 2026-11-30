@@ -358,4 +358,24 @@ describe("DataviewIntegration", () => {
 		expect(compiled).toContain("one: first");
 		expect(compiled).toContain("inline: second");
 	});
+
+	it("trims inline field values and keys, as Dataview does", () => {
+		const publishFile = makePublishFile(
+			{},
+			{
+				useDataview: true,
+				includeAllFrontmatter: true,
+			},
+		);
+
+		const compiled = publishFile.getCompiledFrontmatter(
+			"(x:: an inline field )\n[ spaced key ::  padded  ]\nline:: trailing   \nempty::   ",
+		);
+
+		expect(compiled).toContain("x: an inline field\n");
+		expect(compiled).toContain("spaced key: padded\n");
+		expect(compiled).toContain("line: trailing\n");
+		expect(compiled).not.toMatch(/an inline field "|padded |trailing /);
+		expect(compiled).not.toContain("empty");
+	});
 });

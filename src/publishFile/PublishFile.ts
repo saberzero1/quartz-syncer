@@ -461,17 +461,22 @@ export class PublishFile {
 				DATAVIEW_INLINE_FIELD_REGEX,
 			);
 
+			// Trimmed, as Dataview stores them: `(x:: value )` is `value`.
+			const addField = (key?: string, value?: string): boolean => {
+				const k = key?.trim();
+				const v = value?.trim();
+				if (!k || !v) return false;
+				metadata[k] = v;
+				return true;
+			};
+
 			for (const match of fieldMatches) {
-				if (match[1] && match[2]) {
-					metadata[match[1]] = match[2];
-				}
+				addField(match[1], match[2]);
 			}
 
 			for (const match of inlineFieldMatches) {
-				if (match[1] && match[2]) {
-					metadata[match[1]] = match[2];
-				} else if (match[3] && match[4]) {
-					metadata[match[3]] = match[4];
+				if (!addField(match[1], match[2])) {
+					addField(match[3], match[4]);
 				}
 			}
 		}
