@@ -11,45 +11,6 @@ export interface PathRewriteRule {
 }
 
 /**
- * Generates a URL path from a file path.
- * If slugifyPath is true, it will slugify the path segments.
- * If slugifyPath is false, it will return the path as is without the file extension.
- *
- * @param filePath - The file path to generate the URL path from.
- * @param slugifyPath - Whether to slugify the path segments (default is true).
- * @returns The generated URL path.
- */
-function generateUrlPath(filePath: string, slugifyPath = true): string {
-	if (!filePath) {
-		return filePath;
-	}
-
-	const extensionLessPath = filePath.includes(".")
-		? filePath.substring(0, filePath.lastIndexOf("."))
-		: filePath;
-
-	if (!slugifyPath) {
-		return extensionLessPath + "/";
-	}
-
-	return (
-		extensionLessPath
-			.split("/")
-			.map((x) => slugifySegment(x))
-			.join("/") + "/"
-	);
-}
-
-function slugifySegment(value: string): string {
-	const normalized = value
-		.normalize("NFKD")
-		.replace(/[\u0300-\u036f]/g, "")
-		.replace(/[^A-Za-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "");
-	return normalized || value;
-}
-
-/**
  * Generates a SHA1 hash for a blob content.
  * The content is prefixed with the header "blob \{byteLength\}\0".
  *
@@ -115,7 +76,7 @@ function getSyncerPathForNote(
 	const { from, to } = rules;
 
 	if (vaultPath && vaultPath.startsWith(from)) {
-		const newPath = vaultPath.replace(from, to);
+		const newPath = vaultPath.replace(from, () => to);
 
 		// remote leading slash if to = ""
 		if (newPath.startsWith("/")) {
@@ -197,6 +158,24 @@ export function stripVaultPath(path: string, vaultPath: string): string {
 	if (target.startsWith(`${scope}/`)) return target.slice(scope.length + 1);
 
 	return path;
+}
+
+/**
+ * The inverse of {@link stripVaultPath} for a path inside the vault root
+ * folder: turns a site-relative path (as the publish status lists it) back
+ * into the vault path of the file it came from.
+ *
+ * @param path - A path relative to the vault root folder.
+ * @param vaultPath - The configured subfolder, in any accepted spelling.
+ * @returns The vault-relative path.
+ */
+export function joinVaultPath(path: string, vaultPath: string): string {
+	const scope = vaultScope(vaultPath);
+	const target = path.replace(/^\/+/, "");
+
+	if (scope === "") return target;
+
+	return target === "" ? scope : `${scope}/${target}`;
 }
 
 /**
@@ -301,8 +280,13 @@ function cleanQueryResult(markdown: string): string {
 	// embeds render full notes (the frontmatter leaks into HTML output).
 	markdown = markdown.replace(/^---\n[\s\S]*?\n---\n?/, "");
 
-	// Replace URI escape characters with their actual characters
-	markdown = decodeURI(markdown);
+	// Replace URI escape characters with their actual characters. A `%` that does not start
+	// an escape (`50%`) makes decodeURI throw; keep the text as it is then.
+	try {
+		markdown = decodeURI(markdown);
+	} catch {
+		// Not URI-encoded.
+	}
 
 	// Rewrite tag links
 	markdown = markdown.replace(
@@ -379,64 +363,6 @@ function renderPromise(
 			reject(new Error(`Timeout waiting for selector: ${selector}`));
 		}, timeout);
 	});
-}
-
-/**
- * Surrounds the input with a callout block.
- * The depth of the callout block is determined by the depth parameter.
- *
- * @param input - The input text to surround with a callout block.
- * @param depth - The depth of the callout block (default is 1).
- * @returns The input text surrounded by a callout block.
- */
-function surroundWithCalloutBlock(input: string, depth: number = 1): string {
-	const tmp = input.split("\n");
-
-	const calloutSymbol = "> ".repeat(depth);
-
-	return " " + tmp.join(`\n${calloutSymbol}`);
-}
-
-/**
- * Checks if a query is inside a callout block.
- * Removes the callout symbols and re-join sanitized parts.
- * Also returns the boolean that indicates if the query was inside a callout.
- *
- * @param query - The query to sanitize.
- * @returns
- */
-function sanitizeQuery(query: string): {
-	isInsideCalloutDepth: number;
-	finalQuery: string;
-} {
-	let isInsideCalloutDepth = 0;
-	const parts = query.split("\n");
-	const sanitized: string[] = [];
-
-	for (const part of parts) {
-		let depthPivot = 0;
-
-		if (part.startsWith(">")) {
-			depthPivot += 1;
-			let intermediate = part.substring(1).trim();
-
-			while (intermediate.startsWith(">")) {
-				intermediate = intermediate.substring(1).trim();
-				depthPivot += 1;
-			}
-			sanitized.push(intermediate);
-		} else {
-			sanitized.push(part);
-		}
-		isInsideCalloutDepth = Math.max(isInsideCalloutDepth, depthPivot);
-	}
-	let finalQuery = query;
-
-	if (isInsideCalloutDepth > 0) {
-		finalQuery = sanitized.join("\n");
-	}
-
-	return { isInsideCalloutDepth, finalQuery };
 }
 
 /**
@@ -758,7 +684,6 @@ function mediaResolveConcurrency(): number {
 
 export {
 	generateBlobHash,
-	generateUrlPath,
 	wrapAround,
 	getRewriteRules,
 	getSyncerPathForNote,
@@ -769,8 +694,6 @@ export {
 	cleanQueryResult,
 	renderPromise,
 	sanitizeHTMLToString,
-	surroundWithCalloutBlock,
-	sanitizeQuery,
 	removeUnwantedElements,
 	svgToData,
 	batchParallel,

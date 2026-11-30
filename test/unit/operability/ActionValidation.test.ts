@@ -10,6 +10,7 @@ const validActions = [
 	{ name: "pub.selectAll" },
 	{ name: "pub.deselectAll" },
 	{ name: "pub.publish", params: { confirm: true } },
+	{ name: "pub.publishAllChanges", params: { confirm: true } },
 	{ name: "pub.delete", params: { confirm: true } },
 	{ name: "pub.unpublish", params: { paths: ["notes/a.md"], confirm: true } },
 	{ name: "cache.pruneForeign", params: { confirm: true } },

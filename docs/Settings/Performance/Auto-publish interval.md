@@ -10,6 +10,10 @@ default_value: "0"
 
 Controls whether Quartz Syncer automatically publishes pending changes on a recurring timer.
 
+> [!INFO] Stored per device
+>
+> This setting is kept on each device separately and is not shared through Obsidian Sync, so a phone and a computer, or two computers with their Quartz repository in different places, keep their own value. The first time a device runs a version with per-device settings, it starts from the value in the synced settings.
+
 > [!NOTE] Desktop only
 >
 > Auto-publish is only available on desktop.

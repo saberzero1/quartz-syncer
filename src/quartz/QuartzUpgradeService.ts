@@ -179,7 +179,7 @@ export class QuartzUpgradeService {
 			this.runtime.quartzRepoPath &&
 			this.runtime.quartzRunner
 		) {
-			const result = await this.runtime.quartzRunner.update({
+			const result = await this.runtime.quartzRunner.upgrade({
 				cwd: this.runtime.quartzRepoPath,
 			});
 			if (!result.ok) {

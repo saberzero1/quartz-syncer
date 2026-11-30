@@ -48,6 +48,30 @@ export function uiSettingDefinitions(): SettingDefinitionItem[] {
 						defaultValue: false,
 					},
 				},
+				{
+					name: "Preselect new and changed notes",
+					desc: "Select every new and changed note, with its linked media, when the Publication Center opens. Unselect any you want to hold back.",
+					aliases: [
+						"auto-select",
+						"select changes",
+						"default selection",
+					],
+					control: {
+						type: "toggle",
+						key: "preselectChangedNotes",
+						defaultValue: false,
+					},
+				},
+				{
+					name: "Confirm before publishing all changes",
+					desc: "Show how many notes and media files the Publish all changes command will publish, and ask before it does. When off, the command publishes right away.",
+					aliases: ["publish all", "confirmation"],
+					control: {
+						type: "toggle",
+						key: "confirmPublishAllChanges",
+						defaultValue: true,
+					},
+				},
 			],
 		},
 	];

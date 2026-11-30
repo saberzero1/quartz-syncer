@@ -18,6 +18,11 @@ import type {
 	PublishStatus,
 } from "src/publisher/types";
 import { isMediaFile, isTextMediaFile } from "src/utils/mediaTypes";
+import {
+	diagnoseNothingPublishable,
+	type NothingPublishableDiagnosis,
+} from "src/publisher/NothingPublishable";
+import { joinVaultPath, stripVaultPath } from "src/utils/utils";
 import { DiffModal } from "src/views/DiffView/DiffModal";
 import {
 	computeDiffStats,
@@ -49,8 +54,7 @@ type ProgressState = {
 };
 
 type StatusLoadState =
-	| { kind: "ready" | "unconfigured" }
-	| { kind: "error"; message: string };
+	{ kind: "ready" | "unconfigured" } | { kind: "error"; message: string };
 
 const MIN_SPLIT_CONTAINER_WIDTH = 620;
 
@@ -88,6 +92,8 @@ export class PublicationCenter extends Modal {
 	private mediaMap = new Map<string, MediaEntry>();
 	private arbitraryMap = new Map<string, ArbitraryFileEntry>();
 	private mediaSources = new Map<string, Set<string>>();
+	/** Set while no note is publishable but the site has notes (#136). */
+	private nothingPublishable: NothingPublishableDiagnosis | null = null;
 	private tabButtons = new Map<TreeTab, HTMLButtonElement>();
 	private diffMode: DiffViewMode = "split";
 	private inlineScrollSync: ReturnType<typeof renderDiffView> = null;
@@ -235,6 +241,7 @@ export class PublicationCenter extends Modal {
 			this.buildFileMap();
 			await this.buildMediaLinksMap();
 			this.treeState.setKnownFiles(this.getKnownFilePaths());
+			this.applyPreselection();
 			this.renderShell(true);
 			this.updateTreeState();
 
@@ -253,6 +260,7 @@ export class PublicationCenter extends Modal {
 			this.buildFileMap();
 			this.buildMediaLinksFromSnapshot(snapshot);
 			this.treeState.setKnownFiles(this.getKnownFilePaths());
+			this.applyPreselection();
 			this.renderShell(true);
 			this.updateTreeState();
 			this.updateOperationButtons();
@@ -279,6 +287,7 @@ export class PublicationCenter extends Modal {
 		this.buildFileMap();
 		await this.buildMediaLinksMap();
 		this.treeState.setKnownFiles(this.getKnownFilePaths());
+		this.applyPreselection();
 		this.renderShell(true);
 		this.updateTreeState();
 		this.startDynamicResolution(publisher);
@@ -338,8 +347,27 @@ export class PublicationCenter extends Modal {
 			published ? "published" : "changed",
 		);
 		status.dynamic?.delete(vaultPath);
+		this.applyPreselection();
 		this.publicationTree?.markResolved(vaultPath);
 		this.updateTreeState();
+	}
+
+	/**
+	 * With "Preselect new and changed notes" on, select the pending notes.
+	 * Runs after every status load and dynamic resolution; TreeState keeps it
+	 * from overriding what the user unselected. Returns whether the selection
+	 * changed.
+	 */
+	private applyPreselection(): boolean {
+		if (!this._plugin.settings.preselectChangedNotes || !this.status) {
+			return false;
+		}
+
+		return this.treeState.applyPreselection(
+			[...this.status.unpublished, ...this.status.changed].map((file) =>
+				file.getVaultPath(),
+			),
+		);
 	}
 
 	private async fetchAndCacheStatus(
@@ -393,6 +421,10 @@ export class PublicationCenter extends Modal {
 					this.treeState.selectFile(path);
 				}
 			}
+
+			// After the reselection above, which would otherwise restore a
+			// preselected note that is no longer pending.
+			if (this.applyPreselection()) this.updateTreeState();
 		} catch (error) {
 			const message =
 				error instanceof Error ? error.message : String(error);
@@ -541,6 +573,19 @@ export class PublicationCenter extends Modal {
 		this.tabButtons.set("publish", publishTab);
 		this.tabButtons.set("advanced", advancedTab);
 		this.updateTabButtons();
+
+		this.nothingPublishable = this.status
+			? diagnoseNothingPublishable(this.app, this._plugin.settings, {
+					unpublished: this.status.unpublished.length,
+					changed: this.status.changed.length,
+					published: this.status.published.length,
+					deleted: this.status.deleted.length,
+				})
+			: null;
+
+		if (this.nothingPublishable) {
+			this.renderNothingPublishable(this.nothingPublishable);
+		}
 
 		const body = this.contentEl.createDiv({ cls: "pub-center-body" });
 		const leftColumn = body.createDiv({ cls: "pub-center-column-left" });
@@ -695,6 +740,37 @@ export class PublicationCenter extends Modal {
 		}
 	}
 
+	/**
+	 * Explains why every note on the site is listed as deleted. Deleting is
+	 * held back meanwhile: one click would remove the whole site, and this
+	 * state is almost always a setting that no longer matches the vault.
+	 */
+	private renderNothingPublishable(
+		diagnosis: NothingPublishableDiagnosis,
+	): void {
+		const banner = this.contentEl.createDiv({
+			cls: "pub-center-nothing-publishable",
+		});
+		banner.setAttrs({ ...qsDom("pub-nothing-publishable"), role: "alert" });
+
+		const title = banner.createDiv({
+			cls: "pub-center-nothing-publishable-title",
+		});
+		setIcon(title.createSpan(), "alert-triangle");
+		title.createSpan({
+			text: ` No note in this vault is publishable, so all ${diagnosis.deletedCount} notes on the site are listed as deleted.`,
+		});
+
+		const list = banner.createEl("ul");
+		for (const reason of diagnosis.reasons) {
+			list.createEl("li", { text: reason });
+		}
+
+		banner.createEl("p", {
+			text: "Deleting is turned off until a note is publishable again. Check the vault root folder and publish key in the settings.",
+		});
+	}
+
 	private renderEmptyState(): void {
 		if (!this.treeContainerEl) return;
 		this.treeContainerEl.empty();
@@ -763,12 +839,19 @@ export class PublicationCenter extends Modal {
 			];
 			const entries = await Promise.all(
 				files.map(async (file) => {
-					const path = file.getVaultPath();
+					// The cache is keyed by full vault path; the tree lists
+					// paths relative to the vault root folder.
+					const vaultRoot = this._plugin.settings.vaultPath;
 					const links = await this._plugin.dataStore.loadMediaLinks(
-						path,
+						file.file.path,
 						file.file.stat.mtime,
 					);
-					return { path, links };
+					return {
+						path: file.getVaultPath(),
+						links: links.map((link) =>
+							stripVaultPath(link, vaultRoot),
+						),
+					};
 				}),
 			);
 			for (const entry of entries) {
@@ -1063,7 +1146,14 @@ export class PublicationCenter extends Modal {
 					(await publisher.getRemoteFileContent(path)) ?? "";
 			} else if (category?.startsWith("media-")) {
 				if (isTextMediaFile(path)) {
-					const file = this.app.vault.getFileByPath(path);
+					// Media rows list the path relative to the vault root folder.
+					const file =
+						this.app.vault.getFileByPath(
+							joinVaultPath(
+								path,
+								this._plugin.settings.vaultPath,
+							),
+						) ?? this.app.vault.getFileByPath(path);
 					if (file) {
 						localContent = await this.app.vault.read(file);
 					}
@@ -1375,6 +1465,13 @@ export class PublicationCenter extends Modal {
 			return;
 		}
 
+		if (this.nothingPublishable) {
+			new Notice(
+				"Not deleting: no note is publishable, so this would remove the whole site. Check the vault root folder and publish key.",
+			);
+			return;
+		}
+
 		const { noteDeletions, repoDeletions } = this.collectDeletions();
 
 		if (noteDeletions.length === 0 && repoDeletions.length === 0) {
@@ -1538,7 +1635,11 @@ export class PublicationCenter extends Modal {
 			const { noteDeletions, repoDeletions } = this.collectDeletions();
 			const hasDeletions =
 				noteDeletions.length > 0 || repoDeletions.length > 0;
-			this.deleteButtonEl.disabled = disabled || !hasDeletions;
+			this.deleteButtonEl.disabled =
+				disabled || !hasDeletions || this.nothingPublishable !== null;
+			this.deleteButtonEl.title = this.nothingPublishable
+				? "Turned off while no note is publishable"
+				: "";
 		}
 	}
 

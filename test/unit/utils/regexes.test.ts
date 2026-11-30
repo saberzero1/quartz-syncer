@@ -51,10 +51,10 @@ describe("regexes", () => {
 			expect(matches[0][1]).toContain("title: Hello");
 		});
 
-		it("matches frontmatter with leading whitespace", () => {
+		it("does not match a block after leading whitespace, as Obsidian does not", () => {
 			const text = `  ---\ntitle: Test\n---\n\nBody`;
 			const matches = allMatches(FRONTMATTER_REGEX, text);
-			expect(matches).toHaveLength(1);
+			expect(matches).toHaveLength(0);
 		});
 
 		it("does not match --- in body text", () => {
@@ -67,6 +67,16 @@ describe("regexes", () => {
 			const text = `---\n\n---\n\nBody`;
 			const matches = allMatches(FRONTMATTER_REGEX, text);
 			expect(matches).toHaveLength(1);
+		});
+
+		it("matches an empty frontmatter block", () => {
+			const matches = allMatches(FRONTMATTER_REGEX, `---\n---\nBody`);
+			expect(matches).toHaveLength(1);
+		});
+
+		it("does not match a note without frontmatter", () => {
+			const matches = allMatches(FRONTMATTER_REGEX, `# Title\n\n---\n`);
+			expect(matches).toHaveLength(0);
 		});
 
 		it("matches frontmatter containing wikilinks (the bug scenario)", () => {
@@ -268,9 +278,26 @@ describe("regexes", () => {
 			expect(matches[0][1]).toBe("field");
 			expect(matches[0][2]).toBe("value");
 		});
+
+		it("does not match a key across lines", () => {
+			const matches = allMatches(
+				DATAVIEW_FIELD_REGEX,
+				"intro\nfield:: value\nother::\nnext",
+			);
+			expect(matches).toHaveLength(1);
+			expect(matches[0][1]).toBe("field");
+		});
 	});
 
 	describe("DATAVIEW_INLINE_FIELD_REGEX", () => {
+		it("does not match an inline field across lines", () => {
+			const matches = allMatches(
+				DATAVIEW_INLINE_FIELD_REGEX,
+				"[not\nfield:: value]",
+			);
+			expect(matches).toHaveLength(0);
+		});
+
 		it("matches inline field in brackets", () => {
 			const matches = allMatches(
 				DATAVIEW_INLINE_FIELD_REGEX,
@@ -324,5 +351,19 @@ describe("regexes", () => {
 			const matches = allMatches(CODEBLOCK_REGEX, "```\ncode here\n```");
 			expect(matches).toHaveLength(1);
 		});
+	});
+});
+
+describe("FRONTMATTER_REGEX line endings and position", () => {
+	it("matches frontmatter with CRLF line endings", () => {
+		const text = "---\r\npublish: true\r\n---\r\nBody";
+
+		expect(text.replace(FRONTMATTER_REGEX, "X")).toBe("X\r\nBody");
+	});
+
+	it("only matches at the start of the note, as Obsidian reads it", () => {
+		const text = "\n---\na: 1\n---\nBody";
+
+		expect(text.replace(FRONTMATTER_REGEX, "X")).toBe(text);
 	});
 });

@@ -1,6 +1,7 @@
 import type QuartzSyncer from "src/main";
 import type { CliHandler } from "src/cli/types";
 import type { PublishFile } from "src/publishFile/PublishFile";
+import { diagnoseNothingPublishable } from "src/publisher/NothingPublishable";
 
 export function createStatusHandler(_plugin: QuartzSyncer): CliHandler {
 	return async (params) => {
@@ -10,6 +11,21 @@ export function createStatusHandler(_plugin: QuartzSyncer): CliHandler {
 		}
 
 		const status = await publisher.getPublishStatus();
+		const diagnosis = diagnoseNothingPublishable(
+			_plugin.app,
+			_plugin.settings,
+			{
+				unpublished: status.unpublished.length,
+				changed: status.changed.length,
+				published: status.published.length,
+				deleted: status.deleted.length,
+			},
+		);
+		const warning = diagnosis
+			? {
+					warning: `No note is publishable, so all ${diagnosis.deletedCount} notes on the site are listed as deleted. ${diagnosis.reasons.join(" ")}`,
+				}
+			: {};
 		if (params.verbose) {
 			const enrichFile = async (file: PublishFile) => {
 				const cached = await _plugin.dataStore.loadLocalFile(
@@ -50,6 +66,7 @@ export function createStatusHandler(_plugin: QuartzSyncer): CliHandler {
 						count: status.deleted.length,
 						files: status.deleted,
 					},
+					...warning,
 				},
 			};
 		}
@@ -60,6 +77,7 @@ export function createStatusHandler(_plugin: QuartzSyncer): CliHandler {
 				changed: status.changed.length,
 				published: status.published.length,
 				deleted: status.deleted.length,
+				...warning,
 			},
 		};
 	};

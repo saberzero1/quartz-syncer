@@ -24,11 +24,6 @@ vi.mock("src/utils/utils", async () => {
 		...actual,
 		cleanQueryResult: (value: string) => value,
 		renderPromise: vi.fn().mockResolvedValue(undefined),
-		surroundWithCalloutBlock: vi.fn((value: string) => value),
-		sanitizeQuery: (query: string) => ({
-			isInsideCalloutDepth: 0,
-			finalQuery: query,
-		}),
 	};
 });
 

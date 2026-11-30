@@ -59,6 +59,7 @@ export class Notice {
 	constructor(message: string, _timeout?: number) {
 		notices.push(message);
 	}
+	hide(): void {}
 }
 
 export type EventRef = {

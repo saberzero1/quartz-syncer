@@ -67,6 +67,7 @@ function fixture() {
 	const plugin = {
 		getPublisher: vi.fn(() => publisher),
 		statusCache,
+		settings: { preselectChangedNotes: false },
 	} as unknown as QuartzSyncer;
 	const center = new PublicationCenter({} as App, plugin);
 
@@ -299,4 +300,104 @@ describe("Publication Center category-to-button routing", () => {
 			expect(publisher.publishBatch).not.toHaveBeenCalled();
 		},
 	);
+});
+
+describe("Publication Center preselection", () => {
+	const pendingPaths = ["notes/new.md", "notes/changed.md"];
+
+	function preselecting(enabled: boolean) {
+		const context = statusFixture();
+		context.plugin.settings.preselectChangedNotes = enabled;
+		return context;
+	}
+
+	it("selects nothing on open while the setting is off", async () => {
+		const { center, controller } = preselecting(false);
+
+		await center["loadStatus"]();
+
+		expect(controller.getSelected()).toEqual([]);
+	});
+
+	it("selects the new and changed notes on open while the setting is on", async () => {
+		const { center, controller } = preselecting(true);
+
+		await center["loadStatus"]();
+
+		expect(controller.getSelected().sort()).toEqual(
+			[...pendingPaths].sort(),
+		);
+	});
+
+	it("preselects from a cached status as well as a fresh one", async () => {
+		const { center, controller, status, statusCache, publisher } =
+			preselecting(true);
+		statusCache.setStatus(status, statusCache.getDestination());
+		center["isCachedStatusValid"] = () => true;
+		// The cached branch refreshes in the background; keep that inert.
+		center["refreshStatusInBackground"] = vi
+			.fn()
+			.mockResolvedValue(undefined);
+
+		await center["loadStatus"]();
+
+		expect(publisher.getPublishStatus).not.toHaveBeenCalled();
+		expect(controller.getSelected().sort()).toEqual(
+			[...pendingPaths].sort(),
+		);
+	});
+
+	it("publishes exactly the preselected notes", async () => {
+		const { center, controller, publisher, unpublished, changed } =
+			preselecting(true);
+		await center["loadStatus"]();
+		center["loadStatus"] = vi.fn().mockResolvedValue(undefined);
+
+		await controller.triggerPublish();
+
+		expect(publisher.publishBatch).toHaveBeenCalledExactlyOnceWith(
+			[unpublished, changed],
+			"Published via Quartz Syncer",
+			expect.any(Function),
+		);
+	});
+
+	it("unselects a preselected dynamic note once it resolves as unchanged", async () => {
+		const { center, controller, status, changed } = preselecting(true);
+		await center["loadStatus"]();
+		status.dynamic = new Set([changed.getVaultPath()]);
+
+		center["applyResolvedClassification"](changed.getVaultPath(), true);
+
+		expect(controller.getSelected()).toEqual(["notes/new.md"]);
+	});
+
+	it("keeps the user's unselection across a background refresh", async () => {
+		const { center, plugin, controller } = preselecting(true);
+		await center["loadStatus"]();
+		center["treeState"].toggleFile("notes/new.md");
+		const source = plugin.getPublisher();
+		if (!source) throw new Error("Expected configured publisher");
+
+		await center["refreshStatusInBackground"](source);
+
+		expect(controller.getSelected()).toEqual(["notes/changed.md"]);
+	});
+
+	it("drops a preselected note a background refresh reports as published", async () => {
+		const { center, plugin, controller, publisher, status, changed } =
+			preselecting(true);
+		await center["loadStatus"]();
+		publisher.getPublishStatus.mockResolvedValue({
+			...status,
+			changed: [],
+			published: [...status.published, changed],
+		});
+		const source = plugin.getPublisher();
+		if (!source) throw new Error("Expected configured publisher");
+
+		await center["refreshStatusInBackground"](source);
+
+		expect(controller.getSelected()).toEqual(["notes/new.md"]);
+	});
 });

@@ -29,6 +29,8 @@ import {
 	publishTargetIdentity,
 	resolvePublishTarget,
 } from "src/publisher/PublishTargetResolver";
+import { applyPublishFlagToActiveFile } from "src/publishFile/publishFlag";
+import { runPublishAllChangesCommand } from "src/commands/publishAllChanges";
 import { SyncerPageCompiler } from "src/compiler/SyncerPageCompiler";
 import { BackgroundEngine } from "src/services/BackgroundEngine";
 import { ProcessRunner } from "src/process/ProcessRunner";
@@ -51,6 +53,11 @@ import { HubDetectionCache } from "src/services/HubDetectionCache";
 import { QuartzCompatibility } from "src/quartz/QuartzCompatibility";
 import { CacheMaintenanceService } from "src/services/CacheMaintenanceService";
 import {
+	loadDeviceSettings,
+	saveDeviceSettings,
+	sharedSettingsDiffer,
+} from "src/models/deviceSettings";
+import {
 	disablePerfMetrics,
 	enablePerfMetrics,
 } from "src/operability/PerfMetrics";
@@ -61,7 +68,7 @@ import {
  * This interface defines the default settings for the QuartzSyncer plugin.
  */
 export const DEFAULT_SETTINGS: QuartzSyncerSettings = {
-	settingsSchemaVersion: 5,
+	settingsSchemaVersion: 6,
 
 	publishTarget: "remote",
 	obsidianCommentMode: "remove",
@@ -103,7 +110,6 @@ export const DEFAULT_SETTINGS: QuartzSyncerSettings = {
 	createdTimestampKey: "created, created_at, date",
 	updatedTimestampKey: "modified, lastmod, updated, last-modified",
 	publishedTimestampKey: "published, publishDate, date",
-	timestampFormat: "MMM dd, yyyy h:mm a",
 
 	/** Performance settings */
 	useCache: true,
@@ -182,6 +188,8 @@ export const DEFAULT_SETTINGS: QuartzSyncerSettings = {
 	allowLargeFullClone: false,
 	allowArbitraryFilePublishing: false,
 	arbitraryPublishPaths: [],
+	preselectChangedNotes: false,
+	confirmPublishAllChanges: true,
 
 	/** Developer settings */
 	autoPublishInterval: 0,
@@ -418,6 +426,47 @@ export default class QuartzSyncer extends Plugin {
 			unknown
 		>;
 
+		// Writing back unconditionally made every startup overwrite data.json,
+		// so a device starting with an older synced copy pushed it over the
+		// newer one (#136). Only a migration or an upgrade needs a write.
+		if (this.readSettings(persisted)) {
+			await this.saveSettings();
+		}
+
+		this.secretStorageService = new SecretStorageService(this.app);
+
+		await this.secretStorageService.migrateFromSettings(this.settings, () =>
+			this.saveSettings(),
+		);
+	}
+
+	/**
+	 * Called by Obsidian when data.json changes on disk, usually because
+	 * Obsidian Sync delivered another device's settings. Takes over the shared
+	 * settings and keeps this device's own (`DEVICE_SETTING_KEYS`).
+	 * Nothing is written back, so two devices never answer each other's
+	 * change with a change of their own.
+	 */
+	async onExternalSettingsChange(): Promise<void> {
+		const persisted = ((await this.loadData()) ?? {}) as Record<
+			string,
+			unknown
+		>;
+		const current = this.settings;
+
+		this.readSettings(persisted);
+		// Compilers and services hold the settings object itself.
+		this.settings = Object.assign(current, this.settings);
+		this.applySettingsChange();
+	}
+
+	/**
+	 * Builds {@link settings} from a data.json record: defaults, migrations,
+	 * then this device's own values.
+	 *
+	 * @returns Whether data.json needs writing back (a shared value changed).
+	 */
+	private readSettings(persisted: Record<string, unknown>): boolean {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, persisted);
 		this.settings.obsidianCommentMode = normalizeObsidianCommentMode(
 			persisted["obsidianCommentMode"],
@@ -430,19 +479,28 @@ export default class QuartzSyncer extends Plugin {
 		this.migrateDeprecatedSettingsV3();
 		this.migrateDeprecatedSettingsV4();
 		this.migratePublishTargetV5(persisted);
+		this.migrateDeprecatedSettingsV6();
 		this.settings.pluginVersion = this.appVersion;
-		await this.saveSettings();
 
-		this.secretStorageService = new SecretStorageService(this.app);
+		const device = loadDeviceSettings(this.app);
 
-		await this.secretStorageService.migrateFromSettings(this.settings, () =>
-			this.saveSettings(),
+		if (device) {
+			Object.assign(this.settings, device);
+		} else {
+			// First start on this device since device settings were split off:
+			// adopt what data.json holds, as every earlier version did.
+			saveDeviceSettings(this.app, this.settings);
+		}
+
+		return sharedSettingsDiffer(
+			persisted,
+			this.settings as unknown as Record<string, unknown>,
 		);
 	}
 
 	// Detects the persisted value from the raw record rather than this.settings,
-	// because DEFAULT_SETTINGS is merged in before migrations run: once the
-	// default schema version is 5, an un-migrated record would look current.
+	// because DEFAULT_SETTINGS is merged in before migrations run, so an
+	// un-migrated record already reports the current schema version.
 	private migratePublishTargetV5(persisted: Record<string, unknown>): void {
 		const stored = persisted["publishTarget"];
 
@@ -600,6 +658,17 @@ export default class QuartzSyncer extends Plugin {
 		this.settings.settingsSchemaVersion = 4;
 	}
 
+	// Unguarded, like migratePublishTargetV5: deleting a key is idempotent, and a
+	// `>= 6` guard would read the merged-in default rather than the persisted
+	// version and so skip records that still carry the key.
+	private migrateDeprecatedSettingsV6(): void {
+		const raw = this.settings as unknown as Record<string, unknown>;
+
+		delete raw["timestampFormat"];
+
+		this.settings.settingsSchemaVersion = 6;
+	}
+
 	private syncStatusCacheDestination(): void {
 		this.statusCache?.setDestination(
 			publishTargetIdentity(
@@ -610,7 +679,15 @@ export default class QuartzSyncer extends Plugin {
 	}
 
 	async saveSettings(): Promise<void> {
+		saveDeviceSettings(this.app, this.settings);
+		// Device keys are still written, for versions that read them from
+		// data.json and as the starting point for a device seen for the first
+		// time, but a device with its own values ignores them.
 		await this.saveData(this.settings);
+		this.applySettingsChange();
+	}
+
+	private applySettingsChange(): void {
 		this.invalidateCachedInstances();
 		this.syncStatusCacheDestination();
 		this.statusCache?.invalidate();
@@ -699,17 +776,17 @@ export default class QuartzSyncer extends Plugin {
 		}
 
 		if (target === "remote") {
+			// From the same settings the CLI and the connection test use. Built
+			// by hand here, it left out "Allow large full clones", so publishing
+			// kept refusing a repository the user had allowed.
+			const gitSettings = this.getGitSettingsWithSecret();
 			const gitBackend = createGitBackend(
 				{
-					remoteUrl: this.settings.gitRemoteUrl,
-					branch: this.settings.gitBranch,
-					corsProxyUrl: this.settings.gitCorsProxyUrl || undefined,
-					auth: {
-						type: this.settings.gitAuthType,
-						username: this.settings.gitAuthUsername || undefined,
-						secret:
-							this.secretStorageService.getToken() || undefined,
-					},
+					remoteUrl: gitSettings.remoteUrl,
+					branch: gitSettings.branch,
+					corsProxyUrl: gitSettings.corsProxyUrl,
+					allowLargeFullClone: gitSettings.allowLargeFullClone,
+					auth: gitSettings.auth,
 				},
 				this.app,
 			);
@@ -814,11 +891,55 @@ export default class QuartzSyncer extends Plugin {
 		});
 
 		this.addCommand({
+			id: "publish-all-changes",
+			name: "Publish all changes",
+			callback: () => {
+				void runPublishAllChangesCommand(this);
+			},
+		});
+
+		this.addCommand({
 			id: "publish-status",
 			name: "Show publish status",
 			callback: () => {
 				this.publicationCenterManager?.open() ??
 					new PublicationCenter(this.app, this).open();
+			},
+		});
+
+		this.addCommand({
+			id: "mark-note-for-publish",
+			name: "Add publication flag",
+			callback: () => {
+				void applyPublishFlagToActiveFile(
+					this.app,
+					this.settings.publishFrontmatterKey,
+					"publish",
+				);
+			},
+		});
+
+		this.addCommand({
+			id: "unmark-note-for-publish",
+			name: "Remove publication flag",
+			callback: () => {
+				void applyPublishFlagToActiveFile(
+					this.app,
+					this.settings.publishFrontmatterKey,
+					"unpublish",
+				);
+			},
+		});
+
+		this.addCommand({
+			id: "mark-toggle-publish-status",
+			name: "Toggle publication flag",
+			callback: () => {
+				void applyPublishFlagToActiveFile(
+					this.app,
+					this.settings.publishFrontmatterKey,
+					"toggle",
+				);
 			},
 		});
 	}

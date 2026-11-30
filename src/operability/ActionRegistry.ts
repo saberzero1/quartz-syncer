@@ -18,6 +18,7 @@ import type { QuartzHubManager } from "src/operability/QuartzHubManager";
 import { validateAction } from "./ActionValidation";
 import { resolvePublishTarget } from "src/publisher/PublishTargetResolver";
 import { getPerfMetrics } from "./PerfMetrics";
+import { publishAllChanges } from "src/services/PublishAllChanges";
 
 type PublishStatusSummary = {
 	unpublished: number;
@@ -97,6 +98,10 @@ export class ActionRegistry {
 						action.params.message,
 						action.params.confirm,
 					),
+				);
+			case "pub.publishAllChanges":
+				return this.withLock(() =>
+					this.publishAllChanges(action.params.message),
 				);
 			case "pub.delete":
 				return this.withLock(() =>
@@ -235,6 +240,54 @@ export class ActionRegistry {
 			};
 		} catch (error) {
 			return { success: false, error: toErrorMessage(error) };
+		}
+	}
+
+	/**
+	 * The "Publish all changes" command without its modal: `confirm: true`
+	 * stands in for it. Unlike `pub.publish`, it loads a fresh status first.
+	 */
+	private async publishAllChanges(
+		message: string | undefined,
+	): Promise<ActionResult> {
+		const outcome = await publishAllChanges(this.plugin, { message });
+
+		switch (outcome.kind) {
+			case "published":
+				return {
+					success: true,
+					data: {
+						destination: outcome.destination,
+						newNotes: outcome.pending.newNotes,
+						changedNotes: outcome.pending.changedNotes,
+						linkedMedia: outcome.pending.linkedMedia,
+						...outcome.result,
+					},
+				};
+			case "nothing-to-publish":
+				return {
+					success: true,
+					data: {
+						newNotes: 0,
+						changedNotes: 0,
+						linkedMedia: 0,
+						filesPublished: 0,
+						filesDeleted: 0,
+					},
+				};
+			case "no-destination":
+				return { success: false, error: outcome.message };
+			case "busy":
+				return { success: false, error: "Operation in progress" };
+			case "destination-changed":
+				return {
+					success: false,
+					error: "Publish destination changed. Nothing was published.",
+				};
+			case "cancelled":
+				return { success: false, error: "Cancelled" };
+			case "failed":
+				return { success: false, error: outcome.error };
 		}
 	}
 
@@ -377,9 +430,8 @@ export class ActionRegistry {
 		}
 
 		const trimmed = path.trim();
-		const { QuartzHubService } = await import(
-			"src/services/QuartzHubService"
-		);
+		const { QuartzHubService } =
+			await import("src/services/QuartzHubService");
 		const service = new QuartzHubService(this.plugin);
 		const validation = service.validateRepoPath(trimmed);
 

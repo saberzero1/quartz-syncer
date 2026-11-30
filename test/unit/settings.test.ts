@@ -84,7 +84,7 @@ describe("DEFAULT_SETTINGS completeness", () => {
 		await plugin.loadSettings();
 
 		const settings = plugin.settings;
-		expect(settings.settingsSchemaVersion).toBe(5);
+		expect(settings.settingsSchemaVersion).toBe(6);
 		expect(settings.publishTarget).toBe("remote");
 		expect(settings.gitRemoteUrl).toBe("");
 		expect(settings.gitBranch).toBe("v5");
@@ -122,6 +122,42 @@ describe("DEFAULT_SETTINGS completeness", () => {
 	});
 });
 
+describe("publish-all-changes settings", () => {
+	it("defaults to no preselection and a confirmation, keeping prior behaviour", async () => {
+		const plugin = createPlugin({});
+		await plugin.loadSettings();
+
+		expect(plugin.settings.preselectChangedNotes).toBe(false);
+		expect(plugin.settings.confirmPublishAllChanges).toBe(true);
+	});
+
+	// New keys need no schema bump: DEFAULT_SETTINGS is merged under every
+	// persisted record, so a record from before they existed gains them.
+	it("adds them to a schema 6 record saved before they existed", async () => {
+		const plugin = createPlugin({
+			settingsSchemaVersion: 6,
+			gitRemoteUrl: "https://github.com/user/repo.git",
+		});
+		await plugin.loadSettings();
+
+		expect(plugin.settings.settingsSchemaVersion).toBe(6);
+		expect(plugin.settings.preselectChangedNotes).toBe(false);
+		expect(plugin.settings.confirmPublishAllChanges).toBe(true);
+	});
+
+	it("keeps persisted values through migration", async () => {
+		const plugin = createPlugin({
+			settingsSchemaVersion: 6,
+			preselectChangedNotes: true,
+			confirmPublishAllChanges: false,
+		});
+		await plugin.loadSettings();
+
+		expect(plugin.settings.preselectChangedNotes).toBe(true);
+		expect(plugin.settings.confirmPublishAllChanges).toBe(false);
+	});
+});
+
 describe("settings migration", () => {
 	it("migrates schema v0 (GitHub fields) to flat git keys", async () => {
 		const fixture = loadFixture("schema-v0");
@@ -151,7 +187,7 @@ describe("settings migration", () => {
 		expect(plugin.settings.gitBranch).toBe("v4");
 		expect(plugin.settings.gitAuthType).toBe("basic");
 		expect(plugin.settings.gitAuthUsername).toBe("testuser");
-		expect(plugin.settings.settingsSchemaVersion).toBe(5);
+		expect(plugin.settings.settingsSchemaVersion).toBe(6);
 		expect(
 			(plugin.settings as unknown as Record<string, unknown>)["git"],
 		).toBeUndefined();
@@ -166,7 +202,7 @@ describe("settings migration", () => {
 			"https://github.com/testuser/quartz.git",
 		);
 		expect(plugin.settings.gitBranch).toBe("v4");
-		expect(plugin.settings.settingsSchemaVersion).toBe(5);
+		expect(plugin.settings.settingsSchemaVersion).toBe(6);
 	});
 
 	it("migrates empty timestamp keys to defaults", async () => {
@@ -204,6 +240,37 @@ describe("settings migration", () => {
 	});
 });
 
+describe("timestampFormat removal in schema v6", () => {
+	// Nothing has ever read it, and the v3 deletion list could not reach it:
+	// that migration early-returns for any record already at schema 3+.
+	it.each([2, 3, 4, 5, 6])(
+		"deletes the key from a record at schema v%i",
+		async (settingsSchemaVersion) => {
+			const plugin = createPlugin({
+				settingsSchemaVersion,
+				timestampFormat: "MMM dd, yyyy h:mm a",
+			});
+			await plugin.loadSettings();
+
+			expect(
+				(plugin.settings as unknown as Record<string, unknown>)[
+					"timestampFormat"
+				],
+			).toBeUndefined();
+			expect(plugin.settings.settingsSchemaVersion).toBe(6);
+		},
+	);
+
+	it("is absent from DEFAULT_SETTINGS so new installs never gain it", async () => {
+		const plugin = createPlugin({});
+		await plugin.loadSettings();
+
+		expect(
+			Object.keys(plugin.settings as unknown as Record<string, unknown>),
+		).not.toContain("timestampFormat");
+	});
+});
+
 describe("SecretStorageService", () => {
 	it("stores and retrieves tokens", () => {
 		const mockStorage = {
@@ -233,7 +300,7 @@ describe("SecretStorageService", () => {
 });
 
 describe("vaultPath migration", () => {
-	it("preserves a persisted subfolder through migration to schema v5", async () => {
+	it("preserves a persisted subfolder through migration to the current schema", async () => {
 		const plugin = createPlugin({
 			settingsSchemaVersion: 2,
 			gitRemoteUrl: "https://github.com/user/repo.git",
@@ -242,7 +309,7 @@ describe("vaultPath migration", () => {
 		await plugin.loadSettings();
 
 		expect(plugin.settings.vaultPath).toBe("notes/");
-		expect(plugin.settings.settingsSchemaVersion).toBe(5);
+		expect(plugin.settings.settingsSchemaVersion).toBe(6);
 	});
 
 	it("preserves a nested persisted subfolder", async () => {
@@ -294,5 +361,133 @@ describe("Obsidian comment settings", () => {
 		);
 		await reloaded.loadSettings();
 		expect(reloaded.settings.obsidianCommentMode).toBe("preserve");
+	});
+});
+
+describe("device settings (#136)", () => {
+	function createDevice(
+		savedData: Record<string, unknown>,
+		stored: Record<string, unknown> | null,
+	) {
+		const storage = new Map<string, unknown>();
+		if (stored) storage.set("quartz-syncer-device-settings", stored);
+		const app = {
+			loadLocalStorage: vi.fn((key: string) => storage.get(key) ?? null),
+			saveLocalStorage: vi.fn((key: string, value: unknown) => {
+				storage.set(key, value);
+			}),
+		};
+		const plugin = new QuartzSyncer(
+			app as unknown as App,
+			{ version: "9.9.9" } as PluginManifest,
+		) as QuartzSyncer;
+		// The Plugin mock ignores its constructor arguments.
+		(plugin as unknown as { app: unknown }).app = app;
+		let data = savedData;
+		plugin.loadData = vi.fn(async () => data);
+		plugin.saveData = vi.fn(async (value: unknown) => {
+			data = JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+		});
+		return {
+			plugin,
+			storage,
+			setData: (next: Record<string, unknown>) => {
+				data = next;
+			},
+			getData: () => data,
+		};
+	}
+
+	const stored = () => ({
+		publishTarget: "local",
+		quartzRepoPath: "/home/me/quartz",
+		enableSystemCommands: true,
+		autoPublishInterval: 5,
+		remoteFetchInterval: 30,
+	});
+
+	it("keeps this device's values over the ones in synced data.json", async () => {
+		const { plugin } = createDevice(
+			{
+				publishTarget: "remote",
+				quartzRepoPath: "/Users/other/quartz",
+				enableSystemCommands: false,
+				autoPublishInterval: 0,
+				remoteFetchInterval: 60,
+				gitRemoteUrl: "https://example.com/site.git",
+			},
+			stored(),
+		);
+
+		await plugin.loadSettings();
+
+		expect(plugin.settings).toMatchObject({
+			...stored(),
+			gitRemoteUrl: "https://example.com/site.git",
+		});
+	});
+
+	it("adopts data.json's values on a device's first start", async () => {
+		const { plugin, storage } = createDevice(
+			{ quartzRepoPath: "/home/me/quartz", publishTarget: "local" },
+			null,
+		);
+
+		await plugin.loadSettings();
+
+		expect(plugin.settings.quartzRepoPath).toBe("/home/me/quartz");
+		expect(storage.get("quartz-syncer-device-settings")).toMatchObject({
+			quartzRepoPath: "/home/me/quartz",
+			publishTarget: "local",
+		});
+	});
+
+	it("does not rewrite data.json on a start that changes nothing shared", async () => {
+		const first = createDevice({}, stored());
+		await first.plugin.loadSettings();
+		const settled = first.getData();
+
+		// Another device saved different values for its own device keys.
+		const { plugin } = createDevice(
+			{ ...settled, quartzRepoPath: "/Users/other/quartz" },
+			stored(),
+		);
+		await plugin.loadSettings();
+
+		expect(plugin.saveData).not.toHaveBeenCalled();
+		expect(plugin.settings.quartzRepoPath).toBe("/home/me/quartz");
+	});
+
+	it("takes over shared settings from another device without writing back", async () => {
+		const device = createDevice({}, stored());
+		await device.plugin.loadSettings();
+		const settings = device.plugin.settings;
+		vi.mocked(device.plugin.saveData).mockClear();
+
+		device.setData({
+			...device.getData(),
+			gitRemoteUrl: "https://example.com/new.git",
+			quartzRepoPath: "",
+			publishTarget: "remote",
+		});
+		await device.plugin.onExternalSettingsChange();
+
+		expect(device.plugin.settings).toBe(settings);
+		expect(settings.gitRemoteUrl).toBe("https://example.com/new.git");
+		expect(settings.quartzRepoPath).toBe("/home/me/quartz");
+		expect(settings.publishTarget).toBe("local");
+		expect(device.plugin.saveData).not.toHaveBeenCalled();
+	});
+
+	it("stores device values when settings are saved", async () => {
+		const { plugin, storage } = createDevice({}, stored());
+		await plugin.loadSettings();
+
+		plugin.settings.quartzRepoPath = "/home/me/other-site";
+		await plugin.saveSettings();
+
+		expect(storage.get("quartz-syncer-device-settings")).toMatchObject({
+			quartzRepoPath: "/home/me/other-site",
+		});
 	});
 });

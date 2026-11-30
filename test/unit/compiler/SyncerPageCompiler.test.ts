@@ -356,6 +356,94 @@ describe("SyncerPageCompiler", () => {
 		});
 	});
 
+	describe("astTransform — GFM", () => {
+		async function compile(text: string): Promise<string> {
+			const { compiler } = makeCompiler();
+			const file = makeMockPublishFile();
+
+			return compiler.astTransform(file)(text);
+		}
+
+		/** Compiling the output again must not change it. */
+		async function expectStable(output: string): Promise<void> {
+			expect(await compile(output)).toBe(output);
+		}
+
+		it("leaves a table as written", async () => {
+			const result = await compile(
+				"| a | b |\n| --- | :-: |\n| 1 | **2** |\n",
+			);
+
+			expect(result).toBe("| a | b |\n| --- | :-: |\n| 1 | **2** |\n");
+			await expectStable(result);
+		});
+
+		it("leaves a table inside a blockquote as written", async () => {
+			const result = await compile(
+				"> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n",
+			);
+
+			expect(result).toBe("> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n");
+			await expectStable(result);
+		});
+
+		it("leaves a table inside a callout as written", async () => {
+			const result = await compile(
+				"> [!note] Title\n> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n",
+			);
+
+			expect(result).toBe(
+				"> [!note] Title\n> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n",
+			);
+			await expectStable(result);
+		});
+
+		it("keeps wikilink alias pipes escaped inside table cells", async () => {
+			const result = await compile(
+				"| Link | Embed |\n| --- | --- |\n| [[a\\|b]] | ![[img.png\\|100]] |\n",
+			);
+
+			expect(result).toContain("| [[a\\|b]] | ![[img.png\\|100]] |");
+			expect(result.split("\n")[2]?.match(/(?<!\\)\|/g)).toHaveLength(3);
+			await expectStable(result);
+		});
+
+		it("writes strikethrough back", async () => {
+			const result = await compile("~~strike~~ text\n");
+
+			expect(result).toBe("~~strike~~ text\n");
+		});
+
+		it("keeps a single tilde literal", async () => {
+			const result = await compile("about ~350 kB\n");
+
+			expect(result).toBe("about \\~350 kB\n");
+		});
+
+		it("writes task lists back", async () => {
+			const result = await compile("- [ ] task\n- [x] done\n");
+
+			expect(result).toBe("- [ ] task\n- [x] done\n");
+		});
+
+		it("writes footnotes back", async () => {
+			const result = await compile("a[^1]\n\n[^1]: foot\n");
+
+			expect(result).toBe("a[^1]\n\n[^1]: foot\n");
+		});
+
+		// Issue #148: one-line display math in a callout lost its `$$`.
+		it("keeps one-line display math inside a callout", async () => {
+			const result = await compile(
+				"> [!note] callout\n> $$\\text{latex block}$$\n",
+			);
+
+			expect(result).toBe(
+				"> [!note] callout\n> $$\\text{latex block}$$\n",
+			);
+		});
+	});
+
 	describe("escapeTableWikilinks", () => {
 		it("escapes a wikilink with pipe inside a table row", () => {
 			const result =
@@ -396,6 +484,23 @@ describe("SyncerPageCompiler", () => {
 			expect(result).toBe("![[image.png|400]]");
 		});
 
+		it("escapes wikilinks on blockquoted and callout table rows", () => {
+			const result = SyncerPageCompiler.escapeTableWikilinks(
+				"> [!note]\n> | [[A|Alpha]] |\n> > | [[B|Beta]] |",
+			);
+
+			expect(result).toBe(
+				"> [!note]\n> | [[A\\|Alpha]] |\n> > | [[B\\|Beta]] |",
+			);
+		});
+
+		it("escapes every unescaped pipe of a wikilink", () => {
+			const result =
+				SyncerPageCompiler.escapeTableWikilinks("| [[A\\|B|C]] |");
+
+			expect(result).toBe("| [[A\\|B\\|C]] |");
+		});
+
 		it("preserves already-escaped pipes", () => {
 			const result = SyncerPageCompiler.escapeTableWikilinks(
 				"| ![[image.png\\|400]] |",
@@ -403,30 +508,6 @@ describe("SyncerPageCompiler", () => {
 
 			expect(result).not.toContain("\\\\|");
 			expect(result).toContain("![[image.png\\|400]]");
-		});
-	});
-
-	describe("linkTargeting", () => {
-		it("removes target=_blank from dataview links", () => {
-			const { compiler } = makeCompiler();
-			const file = makeMockPublishFile();
-
-			const input =
-				'<a data-tooltip-position="top" aria-label="Note" data-href="Note" href="Note" class="internal-link" target="_blank" rel="noopener">Note</a>';
-
-			const result = compiler.linkTargeting(file)(input);
-
-			expect(result).not.toContain('target="_blank" rel="noopener"');
-		});
-
-		it("returns text unchanged when no target attributes exist", () => {
-			const { compiler } = makeCompiler();
-			const file = makeMockPublishFile();
-
-			const input = "Plain text with no links";
-			const result = compiler.linkTargeting(file)(input);
-
-			expect(result).toBe(input);
 		});
 	});
 
@@ -682,7 +763,7 @@ describe("SyncerPageCompiler", () => {
 				"[^1]: with *bold* and [link](url)",
 			);
 
-			expect(result).toContain("[^1]: with _bold_ and [link](url)");
+			expect(result).toContain("[^1]: with *bold* and [link](url)");
 			expect(result).not.toContain("\\[^1]:");
 		});
 
@@ -732,7 +813,7 @@ describe("SyncerPageCompiler", () => {
 			expect(result).not.toContain("draft: true");
 		});
 
-		it("returns text unchanged when no frontmatter exists", () => {
+		it("prepends compiled frontmatter when the note has none", () => {
 			const { compiler } = makeCompiler();
 
 			const file = makeMockPublishFile({
@@ -742,17 +823,69 @@ describe("SyncerPageCompiler", () => {
 			const input = "Just body content, no frontmatter.";
 			const result = compiler.convertFrontMatter(file)(input);
 
-			expect(result).toBe(input);
+			expect(result).toBe(
+				"---\npublish: true\n---\nJust body content, no frontmatter.",
+			);
+		});
+
+		it("replaces an empty frontmatter block instead of adding a second", () => {
+			const { compiler } = makeCompiler();
+
+			const file = makeMockPublishFile({
+				compiledFrontmatter: "---\npublish: true\n---\n",
+			});
+
+			const result = compiler.convertFrontMatter(file)("---\n---\nBody");
+
+			expect(result).toBe("---\npublish: true\n---\n\nBody");
+		});
+
+		it("publishes a note without frontmatter with publish: true", async () => {
+			const { compiler } = makeCompiler();
+
+			const file = makeMockPublishFile({
+				cachedReadValue: "# Heading\n\nBody\n",
+				compiledFrontmatter: "---\npublish: true\n---\n",
+			});
+
+			const text = await compiler.runCompilerSteps(file, [
+				compiler.convertFrontMatter,
+				compiler.astTransform,
+			])("# Heading\n\nBody\n");
+
+			expect(text).toBe("---\npublish: true\n---\n# Heading\n\nBody\n");
 		});
 	});
 
 	describe("convertFileLinks", () => {
-		it("passes source file path to fileToLinktext and getFirstLinkpathDest", async () => {
+		it("keeps a $ in an embedded file's path", async () => {
 			const mc = new MetadataCache();
 
 			(mc.getCache as Mock).mockReturnValue({
-				embeds: [{ link: "image.png", original: "![[image.png]]" }],
+				embeds: [{ link: "a$&b.png", original: "![[a$&b.png]]" }],
 			});
+
+			const linkedFile = {
+				path: "media/a$&b.png",
+				extension: "png",
+			} as TFile;
+
+			(mc.getFirstLinkpathDest as Mock).mockReturnValue(linkedFile);
+			(mc.fileToLinktext as Mock).mockReturnValue("media/a$&b.png");
+
+			const { compiler } = makeCompiler({}, mc);
+			const file = makeMockPublishFile({ path: "note.md" });
+
+			const [text] =
+				await compiler.convertFileLinks(file)("x ![[a$&b.png]] y");
+
+			expect(text).toBe("x ![[media/a$&b.png]] y");
+		});
+
+		it("resolves embeds from the note's own path", async () => {
+			const mc = new MetadataCache();
+
+			(mc.getCache as Mock).mockReturnValue({});
 
 			const linkedFile = {
 				path: "attachments/image.png",
@@ -760,32 +893,21 @@ describe("SyncerPageCompiler", () => {
 			} as TFile;
 
 			(mc.getFirstLinkpathDest as Mock).mockReturnValue(linkedFile);
-			(mc.fileToLinktext as Mock).mockReturnValue(
-				"attachments/image.png",
-			);
 
 			const { compiler, vault } = makeCompiler({}, mc);
 			const file = makeMockPublishFile({ path: "folder/note.md" });
 
 			vi.spyOn(vault, "readBinary").mockResolvedValue(new ArrayBuffer(0));
 
-			await compiler.convertFileLinks(file)("![[image.png]]");
+			const [text] =
+				await compiler.convertFileLinks(file)("![[image.png]]");
 			expect(vault.readBinary).not.toHaveBeenCalled();
 
-			expect(mc.getFirstLinkpathDest).toHaveBeenNthCalledWith(
-				1,
+			expect(mc.getFirstLinkpathDest).toHaveBeenCalledWith(
 				"image.png",
 				"folder/note.md",
 			);
-			expect(mc.fileToLinktext).toHaveBeenCalledWith(
-				linkedFile,
-				"folder/note.md",
-			);
-			expect(mc.getFirstLinkpathDest).toHaveBeenNthCalledWith(
-				2,
-				"attachments/image.png",
-				"folder/note.md",
-			);
+			expect(text).toBe("![[attachments/image.png]]");
 		});
 
 		it("preserves anchors in wikilink embeds", async () => {
@@ -1009,7 +1131,8 @@ describe("SyncerPageCompiler", () => {
 			const [result] =
 				await compiler.convertFileLinks(file)("| ![[img\\|300]] |");
 
-			expect(result).toBe("| ![[attachments/img.png|300]] |");
+			// The pipe stays escaped: unescaped, it would split the table cell.
+			expect(result).toBe("| ![[attachments/img.png\\|300]] |");
 		});
 
 		it("replaces multiple embeds of the same file", async () => {
@@ -1086,6 +1209,189 @@ describe("SyncerPageCompiler", () => {
 
 			expect(result).toBe("![[attachments/document.pdf]]");
 			expect(assets[0]?.path).toBe("attachments/document.pdf");
+		});
+	});
+
+	describe("linked media", () => {
+		function makeLinkCache() {
+			const mc = new MetadataCache();
+			const files: Record<string, TFile> = {
+				"report.pdf": {
+					path: "docs/report.pdf",
+					extension: "pdf",
+				} as TFile,
+				"file.pdf": {
+					path: "docs/file.pdf",
+					extension: "pdf",
+				} as TFile,
+				"song.mp3": {
+					path: "audio/song.mp3",
+					extension: "mp3",
+				} as TFile,
+				"photo.png": {
+					path: "media/photo.png",
+					extension: "png",
+				} as TFile,
+				Other: { path: "Other.md", extension: "md" } as TFile,
+			};
+
+			(mc.getCache as Mock).mockReturnValue({
+				embeds: [{ link: "photo.png", original: "![[photo.png]]" }],
+				links: [
+					{ link: "report.pdf", original: "[[report.pdf]]" },
+					{
+						link: "report.pdf#page=2",
+						original: "[[report.pdf#page=2|page 2]]",
+					},
+					{ link: "file.pdf", original: "[x](file.pdf)" },
+					{ link: "song.mp3", original: "[[song.mp3]]" },
+					{ link: "Other", original: "[[Other]]" },
+					{ link: "missing.pdf", original: "[[missing.pdf]]" },
+					{ link: "photo.png", original: "[[photo.png]]" },
+				],
+			});
+			(mc.getFirstLinkpathDest as Mock).mockImplementation(
+				(link: string) =>
+					files[link] ??
+					Object.values(files).find((f) => f.path === link) ??
+					null,
+			);
+			(mc.fileToLinktext as Mock).mockImplementation(
+				(f: TFile) => f.path,
+			);
+
+			return mc;
+		}
+
+		const expected = [
+			"media/photo.png",
+			"docs/report.pdf",
+			"docs/file.pdf",
+			"audio/song.mp3",
+		];
+
+		it("counts links to media files as media, once each", async () => {
+			const { compiler } = makeCompiler({}, makeLinkCache());
+
+			const assets = await compiler.extractBlobLinks(
+				makeMockPublishFile(),
+			);
+
+			expect(assets).toEqual(expected);
+		});
+
+		it("publishes the targets of links to media files", async () => {
+			const { compiler } = makeCompiler({}, makeLinkCache());
+			const text =
+				"![[photo.png]] [[report.pdf]] [[report.pdf#page=2|page 2]] [x](file.pdf) [[song.mp3]] [[Other]] [[missing.pdf]]";
+
+			const [compiled, assets] = await compiler.convertFileLinks(
+				makeMockPublishFile(),
+			)(text);
+
+			expect(assets.map((asset) => asset.vaultPath)).toEqual(expected);
+			// Only embeds are rewritten; links resolve as links to notes do.
+			expect(compiled).toBe(
+				"![[media/photo.png]] [[report.pdf]] [[report.pdf#page=2|page 2]] [x](file.pdf) [[song.mp3]] [[Other]] [[missing.pdf]]",
+			);
+		});
+
+		it("publishes linked media of a note without embeds", async () => {
+			const mc = new MetadataCache();
+
+			(mc.getCache as Mock).mockReturnValue({
+				links: [{ link: "report.pdf", original: "[[report.pdf]]" }],
+			});
+			(mc.getFirstLinkpathDest as Mock).mockReturnValue({
+				path: "docs/report.pdf",
+				extension: "pdf",
+			});
+
+			const { compiler } = makeCompiler({}, mc);
+
+			const [, assets] = await compiler.convertFileLinks(
+				makeMockPublishFile(),
+			)("[[report.pdf]]");
+
+			expect(assets).toEqual([
+				{ path: "docs/report.pdf", vaultPath: "docs/report.pdf" },
+			]);
+		});
+	});
+
+	describe("references inside %%comments%%", () => {
+		// Obsidian's metadata cache lists these like any other reference.
+		const source = [
+			"Visible ![[shown.png]]",
+			"",
+			"%% ![[inline.png]] %%",
+			"",
+			"%%",
+			"[[block.pdf]]",
+			"%%",
+			"",
+		].join("\n");
+		const at = (needle: string) => ({
+			start: { offset: source.indexOf(needle) },
+		});
+
+		function setup() {
+			const mc = new MetadataCache();
+
+			(mc.getCache as Mock).mockReturnValue({
+				embeds: [
+					{
+						link: "shown.png",
+						original: "![[shown.png]]",
+						position: at("![[shown.png]]"),
+					},
+					{
+						link: "inline.png",
+						original: "![[inline.png]]",
+						position: at("![[inline.png]]"),
+					},
+				],
+				links: [
+					{
+						link: "block.pdf",
+						original: "[[block.pdf]]",
+						position: at("[[block.pdf]]"),
+					},
+				],
+			});
+			(mc.getFirstLinkpathDest as Mock).mockImplementation(
+				(link: string) => ({
+					path: link.startsWith("attachments/")
+						? link
+						: `attachments/${link}`,
+					extension: link.split(".").pop(),
+				}),
+			);
+
+			const { compiler } = makeCompiler({}, mc);
+			const file = makeMockPublishFile({ cachedReadValue: source });
+
+			return { compiler, file };
+		}
+
+		it("are not listed as linked media", async () => {
+			const { compiler, file } = setup();
+
+			expect(await compiler.extractBlobLinks(file)).toEqual([
+				"attachments/shown.png",
+			]);
+		});
+
+		it("are not uploaded with the note", async () => {
+			const { compiler, file } = setup();
+
+			const [, assets] = await compiler.convertFileLinks(file)(
+				"Visible ![[shown.png]]\n",
+			);
+
+			expect(assets.map((asset) => asset.path)).toEqual([
+				"attachments/shown.png",
+			]);
 		});
 	});
 
@@ -1344,7 +1650,24 @@ describe("SyncerPageCompiler", () => {
 			expect(assets).toEqual([]);
 		});
 
-		it("does not scan compiled output for a static note", async () => {
+		it("ignores an embed inside a %% comment", async () => {
+			const mc = new MetadataCache();
+			(mc.getCache as Mock).mockReturnValue({ embeds: [] });
+			(mc.getFirstLinkpathDest as Mock).mockImplementation(
+				(link: string) =>
+					link === "images/query-output.png" ? imageFile : null,
+			);
+
+			const { compiler } = makeCompiler({}, mc);
+			const commented = "Text %%![[images/query-output.png]]%% more";
+			const file = makeDynamicFile(commented);
+
+			const [, assets] = await compiler.convertFileLinks(file)(commented);
+
+			expect(assets).toEqual([]);
+		});
+
+		it("reads embeds from the compiled text of a static note too", async () => {
 			const mc = new MetadataCache();
 			(mc.getCache as Mock).mockReturnValue({ embeds: [] });
 			(mc.getFirstLinkpathDest as Mock).mockReturnValue(imageFile);
@@ -1356,7 +1679,9 @@ describe("SyncerPageCompiler", () => {
 				"![[images/query-output.png]]",
 			);
 
-			expect(assets).toEqual([]);
+			expect(assets.map((asset) => asset.vaultPath)).toEqual([
+				"images/query-output.png",
+			]);
 		});
 	});
 
@@ -1391,6 +1716,9 @@ describe("SyncerPageCompiler", () => {
 	});
 });
 
+/** The frontmatter `convertFrontMatter` gives a mock note that has none. */
+const COMPILED_FRONTMATTER = "---\npublish: true\n---\n";
+
 describe("Obsidian comment preservation", () => {
 	const preservedSettings = {
 		obsidianCommentMode: "preserve",
@@ -1416,18 +1744,30 @@ describe("Obsidian comment preservation", () => {
 		}
 		expect(await file.cachedRead()).toBe(source);
 	});
-	it("retains Markdown behavior around inline, quote and list comments", async () => {
+	it("leaves Markdown around inline, quote and list comments as written", async () => {
 		const { compiler } = makeCompiler(preservedSettings);
 		const source =
 			"> Before %%quoted%% **strong** [link](https://example.com)\n\n- Before %%listed%% *emphasis*\n\nBefore %%inline%%**after**";
 		const [output] = await compiler.generateMarkdown(
 			makeMockPublishFile({ cachedReadValue: source }),
 		);
-		expect(output).toContain(
-			"> Before %%quoted%% **strong** [link](https://example.com)",
+		expect(output).toBe(COMPILED_FRONTMATTER + source);
+	});
+	it("escapes a visible table-row wikilink but not one in a comment on the same row", async () => {
+		const source = "| [[a|b]] %%[[c|d]]%% |";
+		const compile = async (mode: "remove" | "preserve") => {
+			const { compiler } = makeCompiler({ obsidianCommentMode: mode });
+			const [output] = await compiler.generateMarkdown(
+				makeMockPublishFile({ cachedReadValue: source }),
+			);
+			return output;
+		};
+		expect(await compile("preserve")).toBe(
+			COMPILED_FRONTMATTER + "| [[a\\|b]] %%[[c|d]]%% |",
 		);
-		expect(output).toContain("- Before %%listed%% _emphasis_");
-		expect(output).toContain("Before %%inline%%**after**");
+		expect(await compile("remove")).toBe(
+			COMPILED_FRONTMATTER + "| [[a\\|b]]  |",
+		);
 	});
 });
 
@@ -1541,26 +1881,34 @@ describe("comment boundaries across publication", () => {
 			expect(output).not.toContain("secret");
 		},
 	);
-	it("uses original source for unclosed comments recognized by the existing parser", async () => {
+	it("uses original source for unclosed comments recognized by the parser", async () => {
 		const { compiler } = makeCompiler({ obsidianCommentMode: "preserve" });
 		const [output] = await compiler.generateMarkdown(
 			makeMockPublishFile({ cachedReadValue: "%%unclosed" }),
 		);
-		expect(output.trim()).toBe("%%unclosed");
+		expect(output).toBe(COMPILED_FRONTMATTER + "%%unclosed");
 	});
-	it.each(["%%%%", "> %%comment%% **following**"])(
-		"retains existing parser rejection for %s in both modes",
-		async (source) => {
-			for (const mode of ["remove", "preserve"] as const) {
+	it.each([
+		["%%%%", ""],
+		["> %%comment%% **following**", ">  **following**"],
+	])(
+		"keeps %s as written in Preserve and removes the comment in Remove",
+		async (source, removed) => {
+			const compile = async (mode: "remove" | "preserve") => {
 				const { compiler } = makeCompiler({
 					obsidianCommentMode: mode,
 				});
-				await expect(
-					compiler.generateMarkdown(
-						makeMockPublishFile({ cachedReadValue: source }),
-					),
-				).rejects.toThrow();
-			}
+				const [output] = await compiler.generateMarkdown(
+					makeMockPublishFile({ cachedReadValue: source }),
+				);
+				return output;
+			};
+			expect(await compile("preserve")).toBe(
+				COMPILED_FRONTMATTER + source,
+			);
+			expect(await compile("remove")).toBe(
+				COMPILED_FRONTMATTER + removed,
+			);
 		},
 	);
 	it("keeps code literals and concurrent compilation isolated without modifying source", async () => {
@@ -1591,43 +1939,28 @@ describe("comment boundaries across publication", () => {
 });
 
 describe("preserved comment delimiter boundaries", () => {
-	it("keeps standalone layout markers separated from following Markdown", async () => {
-		const source =
-			"%% tabs %%\n%% tab: First %%\n*emphasis*\n%% endtabs %%";
-		const { compiler } = makeCompiler({ obsidianCommentMode: "preserve" });
-		const [output] = await compiler.generateMarkdown(
-			makeMockPublishFile({ cachedReadValue: source }),
-		);
-		expect(output).toBe(
-			"%% tabs %%\n\n%% tab: First %%\n\n_emphasis_\n\n%% endtabs %%\n",
-		);
-	});
+	// Only edited nodes change, so a preserved comment and the Markdown
+	// touching it are published exactly as written.
 	it.each([
-		["Before %%secret%%_emphasis_", "Before %%secret%%_emphasis_"],
-		["Before %%secret%%*emphasis*", "Before %%secret%%_emphasis_"],
-		["_emphasis_%%secret%% after", "_emphasis_%%secret%% after"],
-		["*emphasis*%%secret%% after", "_emphasis_%%secret%% after"],
-		["Before %%secret%%**strong**", "Before %%secret%%**strong**"],
-		["**strong**%%secret%% after", "**strong**%%secret%% after"],
-		[
-			"Before %%secret%%[link](https://example.com)",
-			"Before %%secret%%[link](https://example.com)",
-		],
-		[
-			"[link](https://example.com)%%secret%% after",
-			"[link](https://example.com)%%secret%% after",
-		],
-		["%%standalone%%\n*emphasis*", "%%standalone%%\n\n_emphasis_"],
-		["> %%standalone%%\n> *emphasis*", "> %%standalone%%\n>\n> _emphasis_"],
-		["- %%standalone%%\n  *emphasis*", "- %%standalone%%\n  _emphasis_"],
-	])("preserves adjacent Markdown for %s", async (source, expected) => {
+		"%% tabs %%\n%% tab: First %%\n*emphasis*\n%% endtabs %%",
+		"%% tabs %%\n\n%% tab: First %%\n\n*emphasis*\n\n%% endtabs %%",
+		"Before %%secret%%_emphasis_",
+		"Before %%secret%%*emphasis*",
+		"_emphasis_%%secret%% after",
+		"*emphasis*%%secret%% after",
+		"Before %%secret%%**strong**",
+		"**strong**%%secret%% after",
+		"Before %%secret%%[link](https://example.com)",
+		"[link](https://example.com)%%secret%% after",
+		"%%standalone%%\n*emphasis*",
+		"> %%standalone%%\n> *emphasis*",
+		"- %%standalone%%\n  *emphasis*",
+	])("publishes %s exactly as written", async (source) => {
 		const { compiler } = makeCompiler({ obsidianCommentMode: "preserve" });
 		const file = makeMockPublishFile({ cachedReadValue: source });
-		expect((await compiler.astTransform(file)(source)).trim()).toBe(
-			expected,
-		);
-		expect((await compiler.generateMarkdown(file))[0].trim()).toBe(
-			expected,
+		expect(await compiler.astTransform(file)(source)).toBe(source);
+		expect((await compiler.generateMarkdown(file))[0]).toBe(
+			COMPILED_FRONTMATTER + source,
 		);
 	});
 });

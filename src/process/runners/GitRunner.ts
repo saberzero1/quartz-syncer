@@ -237,4 +237,82 @@ export class GitRunner {
 			});
 		return { ok: true, data: { entries }, processResult: result };
 	}
+
+	/** Files left unmerged by a conflicted merge or pull. */
+	async unmergedFiles(
+		options?: GitRunnerOptions | string,
+	): Promise<GitRunnerResult<{ files: string[] }>> {
+		if (!Platform.isDesktopApp) {
+			return { ok: false, error: "Desktop only" };
+		}
+		const resolvedOptions =
+			typeof options === "string" ? { cwd: options } : options;
+		const cwd = this.resolveCwd(resolvedOptions?.cwd);
+		if (!cwd) {
+			return { ok: false, error: "Working directory not set" };
+		}
+		const result = await this.runner.run({
+			binary: "git",
+			args: ["diff", "--name-only", "--diff-filter=U"],
+			cwd,
+			...(resolvedOptions?.signal
+				? { signal: resolvedOptions.signal }
+				: {}),
+		});
+		if (result.exitCode !== 0) {
+			return {
+				ok: false,
+				error: result.error ?? result.stderr ?? "git diff failed",
+				processResult: result,
+			};
+		}
+		const files = result.stdout
+			.split(/\r?\n/)
+			.map((line) => line.trim())
+			.filter((line) => line.length > 0);
+		return { ok: true, data: { files }, processResult: result };
+	}
+
+	/** Whether a merge is in progress (`MERGE_HEAD` exists). */
+	async mergeInProgress(
+		options?: GitRunnerOptions | string,
+	): Promise<GitRunnerResult<{ inProgress: boolean }>> {
+		if (!Platform.isDesktopApp) {
+			return { ok: false, error: "Desktop only" };
+		}
+		const resolvedOptions =
+			typeof options === "string" ? { cwd: options } : options;
+		const cwd = this.resolveCwd(resolvedOptions?.cwd);
+		if (!cwd) {
+			return { ok: false, error: "Working directory not set" };
+		}
+		const result = await this.runner.run({
+			binary: "git",
+			args: ["rev-parse", "-q", "--verify", "MERGE_HEAD"],
+			cwd,
+			...(resolvedOptions?.signal
+				? { signal: resolvedOptions.signal }
+				: {}),
+		});
+		// rev-parse -q --verify exits 1 without output when the ref is absent.
+		if (result.exitCode === 0) {
+			return {
+				ok: true,
+				data: { inProgress: true },
+				processResult: result,
+			};
+		}
+		if (result.exitCode === 1 && !result.killed && !result.stderr.trim()) {
+			return {
+				ok: true,
+				data: { inProgress: false },
+				processResult: result,
+			};
+		}
+		return {
+			ok: false,
+			error: result.error ?? result.stderr ?? "git rev-parse failed",
+			processResult: result,
+		};
+	}
 }

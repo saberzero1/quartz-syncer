@@ -81,6 +81,10 @@ export type QuartzPluginPruneOptions = QuartzRunnerOptions & {
 	dryRun?: boolean;
 };
 
+/** ProcessRunner's sentinel for "never time out". */
+const NO_TIMEOUT = -1;
+const PLUGIN_INSTALL_TIMEOUT_MS = 120_000;
+
 export class QuartzRunner {
 	private runner: ProcessRunner;
 	private cwd?: string | (() => string | undefined);
@@ -102,6 +106,20 @@ export class QuartzRunner {
 		return fallback || null;
 	}
 
+	/**
+	 * Refuses before stopping the preview server or touching the site, so a
+	 * second upgrade/restore/preview can't disturb one in progress (the
+	 * ProcessRunner refuses too, but only once the command is spawned).
+	 */
+	private refuseWhileBusy(): { ok: false; error: string } | null {
+		const busyWith = this.runner.busyWith;
+		if (!busyWith) return null;
+		return {
+			ok: false,
+			error: `${busyWith} is running. Try again when it has finished.`,
+		};
+	}
+
 	private resolveTimeout(timeout?: number): number | undefined {
 		if (timeout === undefined) return undefined;
 		if (timeout === -1) return 0;
@@ -109,42 +127,40 @@ export class QuartzRunner {
 		return 30000;
 	}
 
-	async update(
-		options?: QuartzRunnerOptions | string,
+	/**
+	 * Runs `npx quartz upgrade`, the core upgrade in every Quartz 5.x. Not
+	 * `update`: in 5.0 that only updates plugins, from 5.1 it is an alias.
+	 */
+	async upgrade(
+		options?: QuartzRunnerOptions,
 	): Promise<QuartzRunnerResult<Record<string, never>>> {
 		if (!Platform.isDesktopApp) {
 			return { ok: false, error: "Desktop only" };
 		}
-		const resolvedOptions =
-			typeof options === "string" ? { cwd: options } : options;
-		const cwd = this.resolveCwd(resolvedOptions?.cwd);
+		const cwd = this.resolveCwd(options?.cwd);
 		if (!cwd) {
 			return { ok: false, error: "Quartz repo path not set" };
 		}
-		const config = {
-			binary: "npx" as const,
-			args: ["quartz", "update"],
-			cwd,
-		};
+		const busy = this.refuseWhileBusy();
+		if (busy) return busy;
+		// The preview server watches content/, which upgrade moves away.
+		this.stopServe();
 		const result = await this.runner.run({
-			...config,
-			...(resolvedOptions?.timeout !== undefined
-				? { timeout: resolvedOptions.timeout }
-				: {}),
-			...(resolvedOptions?.signal
-				? { signal: resolvedOptions.signal }
-				: {}),
-			...(resolvedOptions?.onStdout
-				? { onStdout: resolvedOptions.onStdout }
-				: {}),
-			...(resolvedOptions?.onStderr
-				? { onStderr: resolvedOptions.onStderr }
-				: {}),
+			binary: "npx",
+			args: ["quartz", "upgrade"],
+			cwd,
+			exclusive: "Quartz upgrade",
+			// Never time out: upgrade moves content/ aside while it pulls, so a
+			// kill can leave the site without its content folder.
+			timeout: options?.timeout ?? NO_TIMEOUT,
+			...(options?.signal ? { signal: options.signal } : {}),
+			...(options?.onStdout ? { onStdout: options.onStdout } : {}),
+			...(options?.onStderr ? { onStderr: options.onStderr } : {}),
 		});
 		if (result.exitCode !== 0) {
 			return {
 				ok: false,
-				error: result.error ?? result.stderr ?? "quartz update failed",
+				error: result.error ?? result.stderr ?? "quartz upgrade failed",
 				processResult: result,
 			};
 		}
@@ -235,16 +251,12 @@ export class QuartzRunner {
 		if (!cwd) {
 			return { ok: false, error: "Quartz repo path not set" };
 		}
-		const config = {
-			binary: "npx" as const,
+		const result = await this.runner.run({
+			binary: "npx",
 			args: ["quartz", "build"],
 			cwd,
-		};
-		const result = await this.runner.run({
-			...config,
-			...(options?.timeout !== undefined
-				? { timeout: options.timeout }
-				: {}),
+			// A real site takes longer than ProcessRunner's 30 s default.
+			timeout: options?.timeout ?? NO_TIMEOUT,
 			...(options?.signal ? { signal: options.signal } : {}),
 			...(options?.onStdout ? { onStdout: options.onStdout } : {}),
 			...(options?.onStderr ? { onStderr: options.onStderr } : {}),
@@ -282,6 +294,10 @@ export class QuartzRunner {
 					String(resolvedOptions.port),
 				]
 			: ["quartz", "build", "--serve"];
+		const busy = this.refuseWhileBusy();
+		if (busy) {
+			return { ok: false, error: busy.error, process: null };
+		}
 		const shell = requiresWindowsShell("npx");
 		try {
 			assertNoControlChars(args);
@@ -427,13 +443,16 @@ export class QuartzRunner {
 		if (!cwd) {
 			return { ok: false, error: "Quartz repo path not set" };
 		}
+		const busy = this.refuseWhileBusy();
+		if (busy) return busy;
+		this.stopServe();
 		const result = await this.runner.run({
 			binary: "npx",
 			args: ["quartz", "restore"],
 			cwd,
-			...(options?.timeout !== undefined
-				? { timeout: options.timeout }
-				: {}),
+			exclusive: "Quartz restore",
+			// Restore deletes content/ before copying the stash back.
+			timeout: options?.timeout ?? NO_TIMEOUT,
 			...(options?.signal ? { signal: options.signal } : {}),
 			...(options?.onStdout ? { onStdout: options.onStdout } : {}),
 			...(options?.onStderr ? { onStderr: options.onStderr } : {}),
@@ -475,7 +494,10 @@ export class QuartzRunner {
 			binary: "npx",
 			args,
 			cwd,
-			timeout: options?.timeout ?? 120000,
+			// --latest fetches every plugin's newest release; let it finish.
+			timeout:
+				options?.timeout ??
+				(options?.latest ? NO_TIMEOUT : PLUGIN_INSTALL_TIMEOUT_MS),
 			...(options?.signal ? { signal: options.signal } : {}),
 			...(options?.onStdout ? { onStdout: options.onStdout } : {}),
 			...(options?.onStderr ? { onStderr: options.onStderr } : {}),
