@@ -17,7 +17,7 @@ import type {
 	PublishFailure,
 	PublishStatus,
 } from "src/publisher/types";
-import { isMediaFile, isTextMediaFile } from "src/utils/mediaTypes";
+import { isMediaFile, isTextMediaFile, isPdfFile } from "src/utils/mediaTypes";
 import {
 	diagnoseNothingPublishable,
 	type NothingPublishableDiagnosis,
@@ -911,6 +911,9 @@ export class PublicationCenter extends Modal {
 
 		for (const path of selected) {
 			if (this.mediaMap.has(path) || this.mediaSources.has(path)) {
+				// exclude PDFs, if option set
+				if (this._plugin.settings.excludePdfFiles && isPdfFile(path))
+					continue;
 				media.push(path);
 				continue;
 			}
