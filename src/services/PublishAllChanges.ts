@@ -152,7 +152,10 @@ export async function publishAllChanges(
 		}
 
 		plugin.statusCache.setStatus(status, destination);
-		pending = collectPendingChanges(status, plugin.settings.excludePdfFiles);
+		pending = collectPendingChanges(
+			status,
+			plugin.settings.excludePdfFiles,
+		);
 
 		if (pending.files.length === 0) return { kind: "nothing-to-publish" };
 

@@ -558,7 +558,11 @@ export class Publisher {
 					});
 
 					for (const asset of assets.blobs) {
-						if (settings.excludePdfFiles && isPdfFile(asset.vaultPath)) continue;
+						if (
+							settings.excludePdfFiles &&
+							isPdfFile(asset.vaultPath)
+						)
+							continue;
 						const assetPath = this.pathMapper.toRepoPath(
 							this.toVaultRelativePath(asset.path),
 						);
