@@ -41,6 +41,10 @@ export function isMediaFile(path: string): boolean {
 	return ASSET_EXTENSIONS.has(ext);
 }
 
+export function isPdfFile(path: string): boolean {
+	return path.toLowerCase().endsWith(".pdf");
+}
+
 export function isTextMediaFile(path: string): boolean {
 	const ext = path.includes(".")
 		? path.slice(path.lastIndexOf(".") + 1).toLowerCase()

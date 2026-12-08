@@ -7,6 +7,7 @@ import {
 } from "src/publisher/PublishTargetResolver";
 import type { PublishResult, PublishStatus } from "src/publisher/types";
 import type { PublishFile } from "src/publishFile/PublishFile";
+import { isPdfFile } from "src/utils/mediaTypes";
 
 /** What "publish all changes" would publish, derived from one status. */
 export type PendingChanges = {
@@ -66,12 +67,16 @@ export const PUBLISH_ALL_COMMIT_MESSAGE = "Published via Quartz Syncer";
  * Deleted notes are deliberately excluded — removing files from the site is
  * the job of the Publication Center's Delete button and the CLI's `sync force`.
  */
-export function collectPendingChanges(status: PublishStatus): PendingChanges {
+export function collectPendingChanges(
+	status: PublishStatus,
+	excludePdfFiles = false,
+): PendingChanges {
 	const files = [...status.unpublished, ...status.changed];
 	const media = new Set<string>();
 
 	for (const file of files) {
 		for (const link of status.mediaLinks?.get(file.getVaultPath()) ?? []) {
+			if (excludePdfFiles && isPdfFile(link)) continue;
 			media.add(link);
 		}
 	}
@@ -139,12 +144,15 @@ export async function publishAllChanges(
 		if (plugin.statusCache.getDestination() !== destination) {
 			return {
 				kind: "destination-changed",
-				pending: collectPendingChanges(status),
+				pending: collectPendingChanges(
+					status,
+					plugin.settings.excludePdfFiles,
+				),
 			};
 		}
 
 		plugin.statusCache.setStatus(status, destination);
-		pending = collectPendingChanges(status);
+		pending = collectPendingChanges(status, plugin.settings.excludePdfFiles);
 
 		if (pending.files.length === 0) return { kind: "nothing-to-publish" };
 
