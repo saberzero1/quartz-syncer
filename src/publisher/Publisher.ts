@@ -44,6 +44,7 @@ import {
 	stripVaultPath,
 } from "src/utils/utils";
 import { V4_ARBITRARY_PUBLISH_BLOCKED } from "src/quartz/QuartzCompatibility";
+import { isPdfFile } from "src/utils/mediaTypes";
 import {
 	AssetSyncer,
 	type AssetSyncResult,
@@ -557,6 +558,11 @@ export class Publisher {
 					});
 
 					for (const asset of assets.blobs) {
+						if (
+							settings.excludePdfFiles &&
+							isPdfFile(asset.vaultPath)
+						)
+							continue;
 						const assetPath = this.pathMapper.toRepoPath(
 							this.toVaultRelativePath(asset.path),
 						);

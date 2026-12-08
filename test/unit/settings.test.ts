@@ -84,7 +84,7 @@ describe("DEFAULT_SETTINGS completeness", () => {
 		await plugin.loadSettings();
 
 		const settings = plugin.settings;
-		expect(settings.settingsSchemaVersion).toBe(6);
+		expect(settings.settingsSchemaVersion).toBe(7);
 		expect(settings.publishTarget).toBe("remote");
 		expect(settings.gitRemoteUrl).toBe("");
 		expect(settings.gitBranch).toBe("v5");
@@ -140,7 +140,7 @@ describe("publish-all-changes settings", () => {
 		});
 		await plugin.loadSettings();
 
-		expect(plugin.settings.settingsSchemaVersion).toBe(6);
+		expect(plugin.settings.settingsSchemaVersion).toBe(7);
 		expect(plugin.settings.preselectChangedNotes).toBe(false);
 		expect(plugin.settings.confirmPublishAllChanges).toBe(true);
 	});
@@ -187,7 +187,7 @@ describe("settings migration", () => {
 		expect(plugin.settings.gitBranch).toBe("v4");
 		expect(plugin.settings.gitAuthType).toBe("basic");
 		expect(plugin.settings.gitAuthUsername).toBe("testuser");
-		expect(plugin.settings.settingsSchemaVersion).toBe(6);
+		expect(plugin.settings.settingsSchemaVersion).toBe(7);
 		expect(
 			(plugin.settings as unknown as Record<string, unknown>)["git"],
 		).toBeUndefined();
@@ -202,7 +202,7 @@ describe("settings migration", () => {
 			"https://github.com/testuser/quartz.git",
 		);
 		expect(plugin.settings.gitBranch).toBe("v4");
-		expect(plugin.settings.settingsSchemaVersion).toBe(6);
+		expect(plugin.settings.settingsSchemaVersion).toBe(7);
 	});
 
 	it("migrates empty timestamp keys to defaults", async () => {
@@ -257,7 +257,7 @@ describe("timestampFormat removal in schema v6", () => {
 					"timestampFormat"
 				],
 			).toBeUndefined();
-			expect(plugin.settings.settingsSchemaVersion).toBe(6);
+			expect(plugin.settings.settingsSchemaVersion).toBe(7);
 		},
 	);
 
@@ -309,7 +309,7 @@ describe("vaultPath migration", () => {
 		await plugin.loadSettings();
 
 		expect(plugin.settings.vaultPath).toBe("notes/");
-		expect(plugin.settings.settingsSchemaVersion).toBe(6);
+		expect(plugin.settings.settingsSchemaVersion).toBe(7);
 	});
 
 	it("preserves a nested persisted subfolder", async () => {

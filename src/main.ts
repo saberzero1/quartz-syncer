@@ -67,7 +67,7 @@ import {
  * This interface defines the default settings for the QuartzSyncer plugin.
  */
 export const DEFAULT_SETTINGS: QuartzSyncerSettings = {
-	settingsSchemaVersion: 6,
+	settingsSchemaVersion: 7,
 
 	publishTarget: "remote",
 
@@ -112,6 +112,7 @@ export const DEFAULT_SETTINGS: QuartzSyncerSettings = {
 	/** Performance settings */
 	useCache: true,
 	autoCleanOrphanedMedia: false,
+	excludePdfFiles: false,
 	autoPublishDynamicNotes: false,
 	syncCache: true,
 	persistCache: false,
@@ -475,6 +476,7 @@ export default class QuartzSyncer extends Plugin {
 		this.migrateDeprecatedSettingsV4();
 		this.migratePublishTargetV5(persisted);
 		this.migrateDeprecatedSettingsV6();
+		this.migrateSettingsV7();
 		this.settings.pluginVersion = this.appVersion;
 
 		const device = loadDeviceSettings(this.app);
@@ -662,6 +664,14 @@ export default class QuartzSyncer extends Plugin {
 		delete raw["timestampFormat"];
 
 		this.settings.settingsSchemaVersion = 6;
+	}
+
+	private migrateSettingsV7(): void {
+		const raw = this.settings as unknown as Record<string, unknown>;
+		if (typeof raw["excludePdfFiles"] !== "boolean") {
+			this.settings.excludePdfFiles = false;
+		}
+		this.settings.settingsSchemaVersion = 7;
 	}
 
 	private syncStatusCacheDestination(): void {
