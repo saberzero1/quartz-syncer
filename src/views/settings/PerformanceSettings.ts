@@ -74,6 +74,16 @@ export function performanceSettingDefinitions(
 					},
 				},
 				{
+					name: "Do not upload PDF files",
+					desc: "When enabled, PDF files linked from published notes are not uploaded or updated in the Git repository. Existing PDFs are left untouched.",
+					aliases: ["pdf", "documents", "media"],
+					control: {
+						type: "toggle",
+						key: "excludePdfFiles",
+						defaultValue: false,
+					},
+				},
+				{
 					name: "Allow large full clones",
 					desc: "Quartz Syncer normally downloads only the file list from your repository, not its contents. Git servers that do not support this have to send the whole repository instead, which can exhaust memory on large repositories, so Quartz Syncer refuses. Enable this to download it anyway.",
 					aliases: [

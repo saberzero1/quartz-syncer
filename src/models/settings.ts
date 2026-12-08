@@ -144,6 +144,8 @@ export default interface QuartzSyncerSettings {
 	useCache: boolean;
 	/** Automatically remove orphaned media after publishing */
 	autoCleanOrphanedMedia: boolean;
+	/** Do not upload PDF assets linked from published notes */
+	excludePdfFiles: boolean;
 	/** Include notes with Dataview or Datacore queries in automatic publishing */
 	autoPublishDynamicNotes: boolean;
 	/**
