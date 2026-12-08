@@ -576,11 +576,11 @@ export class PublicationCenter extends Modal {
 
 		this.nothingPublishable = this.status
 			? diagnoseNothingPublishable(this.app, this._plugin.settings, {
-					unpublished: this.status.unpublished.length,
-					changed: this.status.changed.length,
-					published: this.status.published.length,
-					deleted: this.status.deleted.length,
-				})
+				unpublished: this.status.unpublished.length,
+				changed: this.status.changed.length,
+				published: this.status.published.length,
+				deleted: this.status.deleted.length,
+			})
 			: null;
 
 		if (this.nothingPublishable) {
@@ -634,6 +634,7 @@ export class PublicationCenter extends Modal {
 				{
 					onFileClick: (path) => void this.openDiff(path),
 					onStateChange: () => this.updateTreeState(),
+					excludePdfFiles: this._plugin.settings.excludePdfFiles,
 				},
 			);
 			this.publicationTree.mount(this.status);
@@ -668,9 +669,9 @@ export class PublicationCenter extends Modal {
 			text: target.effective
 				? `Publishing to ${describePublishTarget(target.effective)}`
 				: describeBlocker(
-						target.blocker ?? "none-configured",
-						this._plugin.settings,
-					),
+					target.blocker ?? "none-configured",
+					this._plugin.settings,
+				),
 		});
 
 		targetEl.setAttrs(

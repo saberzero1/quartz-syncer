@@ -2,7 +2,7 @@ import { setIcon } from "obsidian";
 import type { PublishStatus } from "src/publisher/types";
 import { getSpecialFileType } from "src/publishFile/PublishFile";
 import type { PublishFile } from "src/publishFile/PublishFile";
-import { getMediaIcon, isTextMediaFile } from "src/utils/mediaTypes";
+import { getMediaIcon, isPdfFile, isTextMediaFile } from "src/utils/mediaTypes";
 import {
 	PublishCategory,
 	SelectableCategory,
@@ -23,6 +23,7 @@ type TreeNode = {
 type RenderOptions = {
 	onFileClick: (path: string) => void;
 	onStateChange: () => void;
+	excludePdfFiles?: boolean;
 };
 
 const fileTypeIcons: Record<string, string> = {
@@ -110,7 +111,11 @@ export class PublicationTree {
 		this.unmount();
 		this.checkingPaths = status.dynamic ?? new Set<string>();
 		const visibleCategories = this.treeState.getVisibleCategories();
-		const entries = buildEntries(status, visibleCategories);
+		const entries = buildEntries(
+			status,
+			visibleCategories,
+			this.options.excludePdfFiles,
+		);
 		this.treeState.setEntries(entries);
 
 		const entriesByCategory = new Map<SelectableCategory, TreeEntry[]>();
@@ -460,6 +465,7 @@ function hasMatchingDescendant(node: TreeNode, treeState: TreeState): boolean {
 export function buildEntries(
 	status: PublishStatus,
 	visibleCategories: PublishCategory[],
+	excludePdfFiles = false,
 ): TreeEntry[] {
 	const entries: TreeEntry[] = [];
 	const visible = new Set(visibleCategories);
@@ -502,6 +508,7 @@ export function buildEntries(
 
 	if (visible.has("media-linked") || visible.has("media-unlinked")) {
 		for (const entry of status.media) {
+			if (excludePdfFiles && isPdfFile(entry.vaultPath)) continue;
 			const category = entry.linked ? "media-linked" : "media-unlinked";
 			if (visible.has(category)) {
 				entries.push({
